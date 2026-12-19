@@ -120,3 +120,38 @@ Still worth doing before trusting this with a live account:
   API key, which isn't wired up yet
 - Chart-object visualization (drawing zones on a live chart) isn't built — the current
   version returns levels as data, not an annotated chart image
+
+---
+
+## Five-account control centre (v2)
+
+**How the pieces fit**
+
+```
+ Phone app (control centre)  <──HTTPS──>  Backend  <──HTTPS (EA polls every 5 s)──>  EA in each MT5 terminal (VPS)
+ START/STOP, symbols, limits,             stores per-account         one EA + one token per account:
+ EXECUTE, balances, P/L                   settings + command queue   strategy, SL/TP, lot size, order placement
+```
+
+* The app never trades by itself. It stores **per-account** settings and queues instructions. The EA running in your own terminal reads them, re-checks them, trades, and reports back.
+* Five slots = five rows. Each slot has its own token, credentials, allowed symbols, max positions and max lot. Nothing is copied between slots.
+* **Connect** (password login) lets the backend read balance/P&L/symbols through MetaApi. The **EA** (token) is what actually trades. Use both on each account. MetaApi's plan limits how many cloud accounts you can link; check their pricing for 5.
+* Account type (LIVE/DEMO) is read from MetaApi when available and **verified by the EA** (`ACCOUNT_TRADE_MODE`) as soon as it connects.
+
+**Per account, on the VPS**
+
+1. Copy `mt5-ea/SeriesXBridge.mqh` and `SERIES_X_ULTRA_EA.mq5` into `MQL5/Experts/`, compile in MetaEditor.
+2. Tools → Options → Expert Advisors → tick *Allow WebRequest* and add your backend URL.
+3. In the app: MT5 → tap the account card → connect → **EA TOKEN** → copy.
+4. Attach the EA to a chart on that account's terminal; set `SX_BackendURL` and `SX_Token`.
+5. In the app open **Quotes**, pick symbols / max positions / max lot, **Save**, then press **START**.
+
+**Using your own existing EA instead:** add `#include "SeriesXBridge.mqh"`, call `SX_Init()` in `OnInit`, `EventSetTimer(1)`, `SX_OnTimer()` in `OnTimer`, and before opening a trade check `if(!SX_CanOpen(_Symbol)) return;` and `lots = SX_CapLots(_Symbol, lots);`. Your strategy stays exactly as it is.
+
+**Safety rules built in**
+
+* STOP only stops *new* trades; it never closes positions.
+* A scanner signal older than `SIGNAL_TTL_SEC` (default 180 s) is never executed.
+* Each EXECUTE is idempotent per account (unique key + order comment `SX-xxxxxxxx`), so retries cannot double-trade.
+* The EA refuses an EXECUTE if the symbol is not allowed, the price has left the entry zone, SL/TP are on the wrong side, max positions is reached, or the lot would risk far more than intended.
+* A token only works for the account it was first paired with.

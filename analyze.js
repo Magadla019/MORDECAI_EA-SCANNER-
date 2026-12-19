@@ -108,7 +108,7 @@ Analyze the attached chart screenshot per your instructions and return only the 
            analysis.tp1, analysis.tp2, analysis.tp3, analysis.risk_reward,
            JSON.stringify(analysis.reasoning || []), 'DETECTED', 'screenshot', Date.now());
 
-    res.json({ insufficient_data: false, setupId, ...analysis });
+    res.json({ insufficient_data: false, setupId, signalId: id, ...analysis });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Analysis failed' });

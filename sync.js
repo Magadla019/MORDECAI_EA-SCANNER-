@@ -64,7 +64,7 @@ router.post('/history', (req, res) => {
 
 // --- Called by the frontend dashboard ------------------------------------
 router.get('/status', requireAuth, (req, res) => {
-  const conn = db.prepare('SELECT * FROM mt5_connections WHERE user_id=? ORDER BY created_at DESC LIMIT 1')
+  const conn = db.prepare('SELECT * FROM mt5_connections WHERE user_id=? ORDER BY (status=\'connected\') DESC, last_sync_at DESC LIMIT 1')
     .get(req.userId);
   if (!conn) return res.json({ connected: false });
 

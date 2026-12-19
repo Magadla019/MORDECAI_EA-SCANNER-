@@ -220,12 +220,10 @@ function setRunning(running) {
 
 document.getElementById('btn-toggle-run').addEventListener('click', async () => {
   if (!state.running) {
-    document.getElementById('run-state').innerHTML = '<span class="run-dot"></span>SYNCING…';
-    try { await refreshMt5Status(); } catch {}
-    setRunning(true);
+    await beginStart();
   } else {
-    // STOP only pauses scanning/polling in this app. It never touches MT5 positions -
-    // there is no code path here or in the backend that can close/modify a trade.
+    // STOP never closes or modifies open trades. It only tells the EAs to stop opening new ones.
+    try { await api('/api/control/stop', { method: 'POST', body: JSON.stringify({}) }); } catch {}
     setRunning(false);
   }
 });
@@ -340,85 +338,384 @@ function drawSparkline(svgEl, points) {
   svgEl.innerHTML = `<polyline points="${path}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
-// ---------------- MT5 connection view: login tab vs EA tab ----------------
-document.querySelectorAll('[data-mt5tab]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('[data-mt5tab]').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('mt5tab-login').classList.toggle('hidden', btn.dataset.mt5tab !== 'login');
-    document.getElementById('mt5tab-ea').classList.toggle('hidden', btn.dataset.mt5tab !== 'ea');
+// ======================================================================
+// Five-account MT5 Connection Centre, Quotes (per-account symbols), Start / Execute account pickers
+// ======================================================================
+const pad2 = n => String(n).padStart(2, '0');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+let accounts = { slots: [], connectedCount: 0 };
+async function loadAccounts(refresh = false) {
+  accounts = await api('/api/accounts' + (refresh ? '?refresh=1' : ''));
+  return accounts;
+}
+const connectedSlots = () => (accounts.slots || []).filter(s => s.connected);
+
+// ---------------- generic modal ----------------
+function openModal({ title, body = '', buttons = [] }) {
+  document.getElementById('sx-modal-title').textContent = title;
+  document.getElementById('sx-modal-body').innerHTML = body;
+  const actions = document.getElementById('sx-modal-actions');
+  actions.innerHTML = '';
+  buttons.forEach(b => {
+    const el = document.createElement('button');
+    el.className = 'btn ' + (b.primary ? 'btn-start' : 'btn-secondary');
+    el.id = b.id || '';
+    el.textContent = b.label;
+    el.addEventListener('click', () => { if (b.keepOpen !== true) closeModal(); b.onClick?.(); });
+    actions.appendChild(el);
   });
-});
+  document.getElementById('sx-modal').classList.remove('hidden');
+}
+function closeModal() { document.getElementById('sx-modal').classList.add('hidden'); }
 
-document.getElementById('btn-link-mt5').addEventListener('click', async () => {
-  const broker = document.getElementById('link-broker').value.trim();
-  const login = document.getElementById('link-login').value.trim();
-  const password = document.getElementById('link-password').value;
-  const server = document.getElementById('link-server').value.trim();
-  const accountType = document.getElementById('link-account-type').value;
-  const errEl = document.getElementById('link-error');
-  errEl.textContent = '';
+// Account chooser used by Quotes, START and EXECUTE. Only connected accounts are listed.
+function pickAccounts({ title, hint, confirm = 'CONTINUE', allLabel = 'SELECT ALL' }, onConfirm) {
+  const list = connectedSlots();
+  const rows = list.map(s => `
+    <label class="pick-row"><input type="checkbox" class="pick-cb" value="${s.slot}">
+      <span class="pick-main"><b>ACCOUNT ${pad2(s.slot)}</b><small>${esc(s.broker || '')} · ${esc(s.maskedAccount)} · ${esc((s.accountType || '').toUpperCase())}</small></span>
+    </label>`).join('');
+  openModal({
+    title,
+    body: `${hint ? `<p class="footer-note" style="margin:0 0 10px;text-align:left;">${hint}</p>` : ''}
+           <label class="pick-row pick-all"><input type="checkbox" id="pick-all"><span class="pick-main"><b>${allLabel}</b></span></label>${rows}`,
+    buttons: [
+      { label: 'CANCEL' },
+      { label: confirm, primary: true, id: 'pick-confirm', keepOpen: true, onClick: () => {
+          const chosen = [...document.querySelectorAll('.pick-cb:checked')].map(c => Number(c.value));
+          if (!chosen.length) return;
+          closeModal(); onConfirm(chosen);
+      } }
+    ]
+  });
+  const cbs = () => [...document.querySelectorAll('.pick-cb')];
+  const sync = () => {
+    const n = cbs().filter(c => c.checked).length;
+    document.getElementById('pick-confirm').disabled = n === 0;
+    document.getElementById('pick-all').checked = n === cbs().length;
+  };
+  document.getElementById('pick-all').addEventListener('change', e => { cbs().forEach(c => c.checked = e.target.checked); sync(); });
+  cbs().forEach(c => c.addEventListener('change', sync));
+  sync();
+}
 
-  if (!login || !password || !server) {
-    errEl.textContent = 'Login, password, and server are all required.';
-    return;
-  }
+// ---------------- MT5 Connection Centre (5 slots) ----------------
+const flipState = {};          // slot -> true when showing the details face
+const unlocked = {};           // slot -> true after the 5-second hold
+let holdActive = false;
+let ccTimer = null;
 
-  const label = `${broker || 'SERIESXULTRA'}-${accountType}-${login}`;
-  const btn = document.getElementById('btn-link-mt5');
-  btn.textContent = 'LINKING…';
+function plClass(v) { return v > 0 ? 'pos' : v < 0 ? 'neg' : ''; }
+
+function cardHTML(s) {
+  const n = pad2(s.slot);
+  const front = `
+    <div class="acct-face acct-front">
+      <div class="acct-logo">${document.querySelector('.cc-mark svg').outerHTML}</div>
+      <div class="acct-brand">SERIES X ULTRA</div>
+      <div class="acct-name">ACCOUNT ${n}</div>
+      <div class="acct-status ${s.connected ? 'ok' : s.status === 'error' ? 'err' : 'off'}">
+        <i></i>${s.connected ? 'CONNECTED' : s.status === 'connecting' ? 'CONNECTING…' : s.status === 'error' ? 'CONNECTION ERROR' : 'NOT CONNECTED'}
+      </div>
+      <div class="acct-sub">${s.connected ? esc(s.maskedAccount) : 'Tap to connect'}</div>
+    </div>`;
+  const typ = s.accountType ? s.accountType.toUpperCase() + (s.typeVerified ? '' : ' (UNVERIFIED)') : '—';
+  const back = s.connected ? `
+    <div class="acct-face acct-back">
+      <div class="acct-num">${esc(s.maskedAccount)} <span class="type-pill ${s.accountType === 'demo' ? 'demo' : 'live'}">${esc(typ)}</span></div>
+      <div class="acct-row"><span>BROKER</span><b>${esc(s.broker || '—')}</b></div>
+      <div class="acct-row"><span>SERVER</span><b>${esc(s.server || '—')}</b></div>
+      <div class="acct-row"><span>BALANCE</span><b>${s.balance != null ? esc(s.currency || '') + ' ' + Number(s.balance).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—'}</b></div>
+      <div class="acct-row"><span>PROFIT/LOSS</span><b class="${plClass(s.floatingPL)}">${s.floatingPL != null ? (s.floatingPL > 0 ? '+' : '') + Number(s.floatingPL).toFixed(2) : '—'}</b></div>
+      <div class="acct-row"><span>EA</span><b class="${s.eaOnline ? 'pos' : ''}">${s.eaOnline ? 'ONLINE' : 'OFFLINE'}${s.running ? ' · RUNNING' : ''}</b></div>
+      <div class="acct-actions">
+        <button class="mini" data-act="token">EA TOKEN</button>
+        ${unlocked[s.slot] ? '<button class="mini" data-act="edit">EDIT</button><button class="mini danger" data-act="disconnect">DISCONNECT</button>' : '<span class="hold-hint">Hold 5s to edit</span>'}
+      </div>
+    </div>` : '';
+  const showBack = s.connected && flipState[s.slot] !== false;
+  return `<div class="acct-card ${s.connected ? 'is-on' : ''} ${showBack ? 'flipped' : ''}" data-slot="${s.slot}">
+            <div class="hold-bar"><i></i></div>
+            <div class="acct-inner">${front}${back}</div>
+          </div>`;
+}
+
+function renderCC() {
+  const list = document.getElementById('cc-list');
+  list.innerHTML = accounts.slots.map(cardHTML).join('');
+  const c = accounts.connectedCount || 0;
+  document.getElementById('cc-count').textContent = `${c}/5 CONNECTED`;
+  document.getElementById('cc-dot').className = 'cc-dot' + (c > 0 ? ' on' : '');
+}
+
+async function refreshMt5View(refresh = true) {
   try {
-    await api('/api/mt5/link', { method: 'POST', body: JSON.stringify({ login, password, server, label, broker, accountType }) });
-    document.getElementById('link-password').value = '';
-    await refreshMt5View();
+    await loadAccounts(false);                 // show what we already know immediately
+    if (!holdActive) renderCC();
+    if (refresh) { await loadAccounts(true); if (!holdActive) renderCC(); }   // then re-read live balances, per account
+  } catch (e) { document.getElementById('cc-list').innerHTML = `<p class="footer-note">${esc(e.message)}</p>`; }
+}
+
+// tap / press-and-hold on a card
+(function wireCards() {
+  const list = document.getElementById('cc-list');
+  let timer = null, startX = 0, startY = 0, t0 = 0, card = null;
+  const clear = () => { clearTimeout(timer); timer = null; holdActive = false; if (card) card.querySelector('.hold-bar')?.classList.remove('run'); };
+
+  list.addEventListener('pointerdown', e => {
+    if (e.target.closest('[data-act]')) return;
+    card = e.target.closest('.acct-card'); if (!card) return;
+    const slot = Number(card.dataset.slot);
+    const s = accounts.slots.find(x => x.slot === slot);
+    startX = e.clientX; startY = e.clientY; t0 = Date.now();
+    if (s?.connected) {
+      holdActive = true;
+      card.querySelector('.hold-bar').classList.add('run');
+      timer = setTimeout(() => {
+        unlocked[slot] = true; navigator.vibrate?.(60);
+        holdActive = false; renderCC();
+      }, 5000);
+    }
+  });
+  list.addEventListener('pointermove', e => { if (timer && Math.hypot(e.clientX - startX, e.clientY - startY) > 12) clear(); });
+  ['pointercancel', 'pointerleave'].forEach(ev => list.addEventListener(ev, clear));
+  list.addEventListener('pointerup', e => {
+    if (e.target.closest('[data-act]')) return;
+    const c = e.target.closest('.acct-card');
+    const wasHold = Date.now() - t0 >= 5000;
+    clear();
+    if (!c || wasHold || Date.now() - t0 > 600) return;
+    const slot = Number(c.dataset.slot);
+    const s = accounts.slots.find(x => x.slot === slot);
+    if (s?.connected) {                       // connected: flip between branding and details
+      flipState[slot] = !(flipState[slot] !== false);
+      c.classList.toggle('flipped');
+    } else {                                  // not connected: flip, then open its own login screen
+      c.classList.add('flip-go');
+      setTimeout(() => openLogin(slot, false), 380);
+    }
+  });
+
+  list.addEventListener('click', async e => {
+    const b = e.target.closest('[data-act]'); if (!b) return;
+    const slot = Number(b.closest('.acct-card').dataset.slot);
+    if (b.dataset.act === 'edit') openLogin(slot, true);
+    if (b.dataset.act === 'disconnect') {
+      openModal({ title: `DISCONNECT ACCOUNT ${pad2(slot)}?`,
+        body: '<p class="footer-note" style="text-align:left">Its stored password is erased and it stops trading. Open trades are NOT closed. Other accounts are not affected.</p>',
+        buttons: [{ label: 'CANCEL' }, { label: 'DISCONNECT', primary: true, onClick: async () => {
+          try { await api(`/api/accounts/${slot}/disconnect`, { method: 'POST' }); unlocked[slot] = false; await refreshMt5View(false); } catch (err) { alert(err.message); }
+        } }] });
+    }
+    if (b.dataset.act === 'token') {
+      try {
+        const t = await api(`/api/accounts/${slot}/token`);
+        openModal({ title: `EA TOKEN · ACCOUNT ${pad2(slot)}`,
+          body: `<p class="footer-note" style="text-align:left">Paste this into the <b>SX_Token</b> input of the EA running on THIS account's MT5 terminal.</p><div class="field"><input readonly class="mono" value="${esc(t.token)}" onclick="this.select()"></div>`,
+          buttons: [{ label: 'COPY', primary: true, keepOpen: true, onClick: () => navigator.clipboard?.writeText(t.token) }, { label: 'CLOSE' }] });
+      } catch (err) { alert(err.message); }
+    }
+  });
+})();
+
+// ---------------- Account login screen (one slot at a time) ----------------
+let loginSlot = 1, loginEdit = false;
+function openLogin(slot, edit) {
+  loginSlot = slot; loginEdit = edit;
+  const s = accounts.slots.find(x => x.slot === slot) || {};
+  document.getElementById('login-title').textContent = `ACCOUNT ${pad2(slot)}`;
+  document.getElementById('lg-broker').value = edit ? (s.broker || '') : '';
+  document.getElementById('lg-server').value = edit ? (s.server || '') : '';
+  document.getElementById('lg-login').value = '';
+  document.getElementById('lg-password').value = '';
+  document.getElementById('lg-login').placeholder = edit ? `re-enter number (currently ${s.maskedAccount})` : 'e.g. 3204917';
+  document.getElementById('lg-type').textContent = 'AUTO-DETECTED AFTER CONNECT (LIVE / DEMO)';
+  document.getElementById('lg-status').innerHTML = '';
+  showView('mt5login');
+  document.querySelector('#view-mt5login')?.scrollTo?.(0, 0);
+}
+document.getElementById('login-back').addEventListener('click', () => showView('mt5'));
+document.getElementById('lg-eye').addEventListener('click', () => {
+  const i = document.getElementById('lg-password');
+  i.type = i.type === 'password' ? 'text' : 'password';
+});
+document.getElementById('lg-connect').addEventListener('click', async () => {
+  const body = {
+    broker: document.getElementById('lg-broker').value.trim(),
+    server: document.getElementById('lg-server').value.trim(),
+    login: document.getElementById('lg-login').value.trim(),
+    password: document.getElementById('lg-password').value,
+    edit: loginEdit
+  };
+  const st = document.getElementById('lg-status');
+  if (!body.broker || !body.server || !body.login || !body.password) {
+    st.innerHTML = '<span class="err">Broker, server, account number and password are all required.</span>'; return;
+  }
+  const btn = document.getElementById('lg-connect');
+  btn.disabled = true;
+  st.innerHTML = '<span class="spin"></span><span>Connecting… Please wait (up to a minute)</span>';
+  try {
+    const r = await api(`/api/accounts/${loginSlot}/connect`, { method: 'POST', body: JSON.stringify(body) });
+    document.getElementById('lg-password').value = '';
+    const t = r.slot.accountType ? r.slot.accountType.toUpperCase() + (r.slot.typeVerified ? ' · VERIFIED' : ' · UNVERIFIED') : '';
+    st.innerHTML = `<span class="ok">Connected ${t}</span>`;
+    unlocked[loginSlot] = false; flipState[loginSlot] = true;
+    await loadAccounts(false);
+    setTimeout(() => { showView('mt5'); }, 900);
   } catch (e) {
-    errEl.textContent = e.message;
-  } finally {
-    btn.textContent = 'LINK MT5 ACCOUNT DETAILS';
+    st.innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  } finally { btn.disabled = false; }
+});
+
+// keep balances/P&L live while the Connection Centre is open
+setInterval(() => {
+  if (document.getElementById('view-mt5').classList.contains('active') && state.token) refreshMt5View(true);
+}, 15000);
+
+// ---------------- Quotes: symbols + limits, separately for every selected account ----------------
+const Q = {};   // slot -> { symbols, allowed:Set, maxPos, maxLot, tab, search, loading, error, saved }
+let qSingle = false;
+
+async function openQuotes() {
+  try { await loadAccounts(false); } catch (e) { return alert(e.message); }
+  const conn = connectedSlots();
+  if (!conn.length) {
+    return openModal({ title: 'NO ACCOUNT CONNECTED', body: '<p class="footer-note" style="text-align:left">Connect an MT5 account first. Quotes loads the symbols your broker offers.</p>',
+      buttons: [{ label: 'CLOSE' }, { label: 'OPEN MT5', primary: true, onClick: () => showView('mt5') }] });
   }
-});
+  if (conn.length === 1) return showQuotesFor([conn[0].slot], true);
+  pickAccounts({ title: 'SELECT ACCOUNTS', hint: 'Choose the accounts you want to configure.', confirm: 'CONTINUE' }, slots => showQuotesFor(slots, false));
+}
 
-document.getElementById('btn-refresh-mt5').addEventListener('click', async () => {
+function showQuotesFor(slots, single) {
+  qSingle = single;
+  slots.forEach(s => { Q[s] = { symbols: [], allowed: new Set(), maxPos: 1, maxLot: 0.01, tab: 'allowed', search: '', loading: true, error: null, saved: false }; });
+  showView('quotes');
+  document.getElementById('quotes-body').innerHTML = slots.map(s => `<div class="q-sec glow-card card" id="q-sec-${s}"></div>`).join('');
+  slots.forEach(s => { renderQ(s); loadQ(s); });
+}
+
+async function loadQ(slot, refresh = false) {
+  const q = Q[slot]; q.loading = true; q.error = null; renderQ(slot);
   try {
-    const s = await api('/api/sync/status');
-    if (s.connectionId) await api(`/api/mt5/${s.connectionId}/refresh`, { method: 'POST' });
-    await refreshMt5View();
-  } catch (e) { alert(e.message); }
-});
+    const [set, sy] = await Promise.all([
+      api(`/api/accounts/${slot}/settings`),
+      api(`/api/accounts/${slot}/symbols${refresh ? '?refresh=1' : ''}`)
+    ]);
+    q.symbols = sy.symbols;
+    q.allowed = new Set(set.allowed_symbols || []);
+    q.maxPos = set.max_positions; q.maxLot = set.max_lot;
+  } catch (e) { q.error = e.message; }
+  q.loading = false; renderQ(slot);
+}
 
-// ---------------- MT5 connection view ----------------
-document.getElementById('btn-pair').addEventListener('click', async () => {
-  try {
-    const data = await api('/api/auth/mt5/pair', { method: 'POST' });
-    document.getElementById('pairing-token').value = data.deviceToken;
-    document.getElementById('pairing-token-box').classList.remove('hidden');
-  } catch (e) { alert(e.message); }
-});
-
-document.getElementById('btn-mt5-logout').addEventListener('click', async () => {
-  try {
-    const s = await api('/api/sync/status');
-    await api('/api/auth/mt5/logout', { method: 'POST', body: JSON.stringify({ connectionId: s.connectionId }) });
-    refreshMt5View();
-  } catch (e) { alert(e.message); }
-});
-
-async function refreshMt5View() {
-  const s = await refreshMt5Status();
-  const connected = s?.connected;
-  document.getElementById('mt5-disconnected-card').classList.toggle('hidden', !!connected);
-  document.getElementById('mt5-connected-card').classList.toggle('hidden', !connected);
-  if (connected) {
-    document.getElementById('mt5-method').textContent = s.linkMethod === 'login' ? 'LOGIN (MetaApi)' : 'EA / VPS';
-    document.getElementById('mt5-broker').textContent = s.broker || '—';
-    document.getElementById('mt5-account').textContent = s.account || '—';
-    document.getElementById('mt5-server').textContent = s.server || '—';
-    document.getElementById('mt5-currency').textContent = s.currency || '—';
-    document.getElementById('mt5-balance').textContent = money(s.balance, s.currency);
-    document.getElementById('mt5-equity').textContent = money(s.equity, s.currency);
-    document.getElementById('mt5-lastsync').textContent = fmtTime(s.lastSync);
-    document.getElementById('btn-refresh-mt5').classList.toggle('hidden', s.linkMethod !== 'login');
+function renderQ(slot) {
+  const el = document.getElementById(`q-sec-${slot}`); if (!el) return;
+  const q = Q[slot];
+  const s = accounts.slots.find(x => x.slot === slot) || {};
+  let body;
+  if (q.loading) body = '<div class="lg-status"><span class="spin"></span><span>Loading this broker\'s symbols…</span></div>';
+  else if (q.error) body = `<p class="err" style="margin:10px 0">${esc(q.error)}</p><button class="btn btn-secondary btn-block" data-q="retry" data-slot="${slot}">RETRY</button>`;
+  else {
+    const term = q.search.trim().toLowerCase();
+    let rows;
+    if (q.tab === 'allowed') {
+      const arr = [...q.allowed].sort();
+      rows = arr.length ? arr.map(n => `<div class="sym-row"><span>${esc(n)}</span><button class="sym-x" data-q="remove" data-slot="${slot}" data-sym="${esc(n)}">✕</button></div>`).join('')
+                        : '<p class="footer-note">No symbols selected yet. Open ALL SYMBOLS and tick the ones you want to trade.</p>';
+    } else {
+      const f = q.symbols.filter(x => !term || x.name.toLowerCase().includes(term) || (x.description || '').toLowerCase().includes(term));
+      rows = f.slice(0, 250).map(x => `<label class="sym-row"><span>${esc(x.name)}${x.description ? `<small>${esc(x.description)}</small>` : ''}</span>
+                <input type="checkbox" data-q="toggle" data-slot="${slot}" data-sym="${esc(x.name)}" ${q.allowed.has(x.name) ? 'checked' : ''}></label>`).join('')
+        + (f.length > 250 ? `<p class="footer-note">Showing 250 of ${f.length}. Type in the search box to narrow down.</p>` : '')
+        + (f.length === 0 ? '<p class="footer-note">No symbols match.</p>' : '');
+    }
+    body = `
+      <div class="q-tabs">
+        <button class="${q.tab === 'allowed' ? 'on' : ''}" data-q="tab" data-slot="${slot}" data-tab="allowed">ALLOWED SYMBOLS (${q.allowed.size})</button>
+        <button class="${q.tab === 'all' ? 'on' : ''}" data-q="tab" data-slot="${slot}" data-tab="all">ALL SYMBOLS (${q.symbols.length})</button>
+      </div>
+      ${q.tab === 'all' ? `<div class="field" style="margin:8px 0;"><input type="text" placeholder="Search symbols" value="${esc(q.search)}" data-q="search" data-slot="${slot}"></div>` : ''}
+      <div class="sym-list">${rows}</div>
+      <div class="q-limits">
+        <div class="field"><label>Maximum positions</label><input type="number" min="1" max="100" step="1" value="${q.maxPos}" data-q="maxpos" data-slot="${slot}"></div>
+        <div class="field"><label>Maximum lot size</label><input type="number" min="0.01" step="0.01" value="${q.maxLot}" data-q="maxlot" data-slot="${slot}"></div>
+      </div>
+      <button class="btn btn-start btn-block" data-q="save" data-slot="${slot}">SAVE ACCOUNT ${pad2(slot)} SETTINGS</button>
+      <p class="q-msg" id="q-msg-${slot}"></p>`;
   }
+  el.innerHTML = `<div class="q-head"><div><b>ACCOUNT ${pad2(slot)}</b><small>${esc(s.broker || '')} · ${esc(s.maskedAccount || '')} · ${esc((s.accountType || '').toUpperCase())}</small></div>
+                  <button class="mini" data-q="reload" data-slot="${slot}">↻ RELOAD</button></div>${body}`;
+}
+
+(function wireQuotes() {
+  const root = document.getElementById('quotes-body');
+  root.addEventListener('click', async e => {
+    const b = e.target.closest('[data-q]'); if (!b) return;
+    const slot = Number(b.dataset.slot), q = Q[slot], act = b.dataset.q;
+    if (act === 'tab') { q.tab = b.dataset.tab; renderQ(slot); }
+    else if (act === 'remove') { q.allowed.delete(b.dataset.sym); renderQ(slot); }
+    else if (act === 'retry') loadQ(slot);
+    else if (act === 'reload') loadQ(slot, true);
+    else if (act === 'save') {
+      const msg = document.getElementById(`q-msg-${slot}`);
+      try {
+        await api(`/api/accounts/${slot}/settings`, { method: 'PUT', body: JSON.stringify({
+          allowed_symbols: [...q.allowed], max_positions: q.maxPos, max_lot: q.maxLot }) });
+        msg.className = 'q-msg ok'; msg.textContent = `Account ${pad2(slot)} saved.`;
+        if (qSingle) setTimeout(() => showView('dashboard'), 700);
+      } catch (err) { msg.className = 'q-msg err'; msg.textContent = err.message; }
+    }
+  });
+  root.addEventListener('change', e => {
+    const t = e.target; if (!t.dataset.q) return;
+    const slot = Number(t.dataset.slot), q = Q[slot];
+    if (t.dataset.q === 'toggle') { t.checked ? q.allowed.add(t.dataset.sym) : q.allowed.delete(t.dataset.sym); }
+    if (t.dataset.q === 'maxpos') q.maxPos = Number(t.value);
+    if (t.dataset.q === 'maxlot') q.maxLot = Number(t.value);
+    if (t.dataset.q === 'toggle') { const tabEl = document.querySelector(`#q-sec-${slot} [data-tab="allowed"]`); if (tabEl) tabEl.textContent = `ALLOWED SYMBOLS (${q.allowed.size})`; }
+  });
+  root.addEventListener('input', e => {
+    const t = e.target;
+    if (t.dataset.q === 'search') { const q = Q[Number(t.dataset.slot)]; q.search = t.value; const pos = t.selectionStart; renderQ(Number(t.dataset.slot)); const n = root.querySelector(`#q-sec-${t.dataset.slot} [data-q="search"]`); n?.focus(); n?.setSelectionRange(pos, pos); }
+  });
+})();
+document.getElementById('btn-quotes').addEventListener('click', openQuotes);
+
+// ---------------- START / STOP across the selected accounts ----------------
+const START_MSG = {
+  NOT_CONNECTED: 'Not connected', NOT_CONFIGURED: 'Not configured. Open Quotes and choose symbols, maximum positions and maximum lot',
+  DISABLED: 'Execution is switched off for this account', CONNECTION_LOST: 'Connection lost'
+};
+function showStartResults(results) {
+  const rows = results.map(r => `<div class="res-row ${r.ok ? 'ok' : 'bad'}"><b>ACCOUNT ${pad2(r.slot)}</b><span>${r.ok
+    ? 'STARTED' + (r.warning ? `<small>${esc(r.warning)}</small>` : '')
+    : 'FAILED: ' + esc(r.message || START_MSG[r.error] || r.error)}</span></div>`).join('');
+  const needsQuotes = results.some(r => r.error === 'NOT_CONFIGURED');
+  openModal({ title: 'START RESULT', body: rows,
+    buttons: [...(needsQuotes ? [{ label: 'OPEN QUOTES', primary: true, onClick: openQuotes }] : []), { label: 'OK', primary: !needsQuotes }] });
+}
+async function startAccounts(slots) {
+  try {
+    const r = await api('/api/control/start', { method: 'POST', body: JSON.stringify({ slots }) });
+    const okAny = r.results.some(x => x.ok);
+    if (!okAny || r.results.some(x => !x.ok || x.warning)) showStartResults(r.results);
+    if (okAny) { setRunning(true); }
+    else setRunning(false);
+  } catch (e) { setRunning(false); openModal({ title: 'COULD NOT START', body: `<p class="err">${esc(e.message)}</p>`, buttons: [{ label: 'OK', primary: true }] }); }
+}
+async function beginStart() {
+  document.getElementById('run-state').innerHTML = '<span class="run-dot"></span>SYNCING…';
+  let conn = [];
+  try { await loadAccounts(false); conn = connectedSlots(); } catch {}
+  if (conn.length === 0) {              // no MT5 account linked: previous behaviour (scanner only)
+    try { await refreshMt5Status(); } catch {}
+    return setRunning(true);
+  }
+  if (conn.length === 1) return startAccounts([conn[0].slot]);
+  setRunning(false);
+  pickAccounts({ title: 'SELECT ACCOUNTS TO TRADE', hint: 'Only the accounts you tick will trade.', confirm: 'CONTINUE' }, startAccounts);
 }
 
 // ---------------- Live trading view ----------------
@@ -655,6 +952,7 @@ function renderResult(r) {
   document.getElementById('result-rows').innerHTML = rows.map(([l, v]) =>
     `<div class="row"><span class="label">${l}</span><span class="val mono">${v}</span></div>`).join('');
 
+  updateExecuteBox(r);
   const conflictEl = document.getElementById('result-conflict');
   if (r.target_conflict) {
     conflictEl.textContent = `TARGET CONFLICT: ${r.target_conflict}`;
@@ -818,4 +1116,66 @@ installBanner.addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => {
   installBanner.classList.add('hidden');
   deferredInstallPrompt = null;
+});
+
+
+// ---------------- EXECUTE: send the scanner's own signal to chosen accounts ----------------
+let currentSignal = null;
+function updateExecuteBox(r) {
+  const ok = r.signalId && (r.direction === 'buy' || r.direction === 'sell') && r.stop_loss != null && r.tp1 != null && !/NO TRADE/i.test(r.verdict || '');
+  currentSignal = ok ? r : null;
+  document.getElementById('execute-box').classList.toggle('hidden', !ok);
+  document.getElementById('execute-results').innerHTML = '';
+}
+const EXEC_ERR = {
+  NOT_CONNECTED: 'ACCOUNT NOT CONNECTED', NOT_CONFIGURED: 'NOT CONFIGURED (OPEN QUOTES)', DISABLED: 'EXECUTION DISABLED',
+  SYMBOL_UNAVAILABLE: 'SYMBOL UNAVAILABLE', SYMBOLS_NOT_LOADED: 'SYMBOLS NOT LOADED (OPEN QUOTES)', SYMBOL_AMBIGUOUS: 'SYMBOL AMBIGUOUS',
+  SYMBOL_NOT_ALLOWED: 'SYMBOL NOT IN ALLOWED LIST', SYMBOL_NOT_TRADABLE: 'SYMBOL NOT TRADABLE', MAX_POSITIONS_REACHED: 'MAXIMUM POSITIONS REACHED'
+};
+function renderExecResults(selected, byslot) {
+  const rows = accounts.slots.filter(s => s.connected || selected.includes(s.slot)).map(s => {
+    if (!selected.includes(s.slot)) return `<div class="res-row muted"><b>ACCOUNT ${pad2(s.slot)}</b><span>NOT SELECTED</span></div>`;
+    const r = byslot[s.slot] || { status: 'QUEUED' };
+    let cls = 'wait', txt = r.status;
+    if (r.status === 'EXECUTED') { cls = 'ok'; txt = `EXECUTED${r.ticket ? ' · #' + esc(r.ticket) : ''}${r.duplicate ? ' (ALREADY)' : ''}`; }
+    else if (r.status === 'FAILED') { cls = 'bad'; txt = 'FAILED: ' + esc(EXEC_ERR[r.error] || r.error || 'REJECTED'); }
+    else if (r.status === 'EXPIRED') { cls = 'bad'; txt = 'EXPIRED: EA DID NOT PICK IT UP IN TIME'; }
+    else if (r.status === 'QUEUED') txt = r.eaOnline === false ? 'QUEUED: EA OFFLINE, WAITING FOR TERMINAL' : 'QUEUED';
+    return `<div class="res-row ${cls}"><b>ACCOUNT ${pad2(s.slot)}</b><span>${txt}${r.symbol ? `<small>${esc(r.symbol)}</small>` : ''}</span></div>`;
+  }).join('');
+  document.getElementById('execute-results').innerHTML = rows;
+}
+async function runExecute(slots) {
+  const sig = currentSignal; if (!sig) return;
+  const btn = document.getElementById('btn-execute');
+  btn.disabled = true;
+  const byslot = {};
+  try {
+    const r = await api('/api/control/execute', { method: 'POST', body: JSON.stringify({ signalId: sig.signalId, slots }) });
+    r.results.forEach(x => { byslot[x.slot] = x; });
+    renderExecResults(slots, byslot);
+    // Poll until every queued account has a final answer from its EA (a real broker ticket = EXECUTED).
+    const deadline = Date.now() + 200_000;
+    while (Date.now() < deadline) {
+      const pending = slots.filter(s => ['QUEUED', 'SENT TO EA'].includes(byslot[s]?.status));
+      if (!pending.length) break;
+      await new Promise(res => setTimeout(res, 2500));
+      const c = await api(`/api/control/commands?signalId=${encodeURIComponent(sig.signalId)}`);
+      c.commands.forEach(x => { byslot[x.slot] = { ...byslot[x.slot], ...x, error: x.error }; });
+      renderExecResults(slots, byslot);
+    }
+  } catch (e) {
+    document.getElementById('execute-results').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  } finally { btn.disabled = false; }
+}
+document.getElementById('btn-execute').addEventListener('click', async () => {
+  if (!currentSignal) return;
+  try { await loadAccounts(false); } catch (e) { return alert(e.message); }
+  const conn = connectedSlots();
+  if (!conn.length) {
+    return openModal({ title: 'NO ACCOUNT CONNECTED', body: '<p class="footer-note" style="text-align:left">Connect an MT5 account to execute this signal.</p>',
+      buttons: [{ label: 'CLOSE' }, { label: 'OPEN MT5', primary: true, onClick: () => showView('mt5') }] });
+  }
+  if (conn.length === 1) return runExecute([conn[0].slot]);
+  pickAccounts({ title: 'CHOOSE ACCOUNTS TO EXECUTE THIS SIGNAL', confirm: 'CONFIRM EXECUTION', allLabel: 'ALL CONNECTED ACCOUNTS' }, runExecute);
 });

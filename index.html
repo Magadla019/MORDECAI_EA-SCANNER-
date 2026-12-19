@@ -74,7 +74,7 @@
       <div class="hero-bottom">
         <div class="icon-btn-block">
           <div class="icon-btn-row">
-            <button class="icon-circle" data-view="live">
+            <button class="icon-circle" id="btn-quotes">
               <span class="icon-circle-glyph">
                 <svg viewBox="0 0 24 24" width="20" height="20"><path d="M3 17l5-6 4 4 8-9" stroke="#ff2b3d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 6h5v5" stroke="#ff2b3d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </span><span class="icon-circle-label">QUOTES</span>
@@ -136,59 +136,36 @@
   <!-- ================= MT5 CONNECTION VIEW ================= -->
   <section id="view-mt5" class="view">
     <div class="view-header"><button class="back-btn" data-back="dashboard">←</button><div class="view-title">MT5 Connection</div></div>
-
-    <div class="card hidden" id="mt5-disconnected-card">
-      <div class="mt5-tabs">
-        <button class="mt5-tab active" data-mt5tab="login">LOGIN (No Laptop Needed)</button>
-        <button class="mt5-tab" data-mt5tab="ea">EA / VPS (Advanced)</button>
-      </div>
-
-      <!-- ---- Login-based (MetaApi) — matches reference screenshot ---- -->
-      <div id="mt5tab-login">
-        <div class="mt5-hero">
-          <div class="mt5-hero-dot"><span class="dot off" id="mt5-hero-dot"></span><span id="mt5-hero-status">NOT CONNECTED</span></div>
-          <div class="mt5-logo-ring"><svg viewBox="0 0 24 24" width="34" height="34"><circle cx="12" cy="12" r="10" fill="none" stroke="var(--accent)" stroke-width="1.6"/><path d="M8 8 12 12 8 16M16 8v8" stroke="var(--accent)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-          <h3 style="text-align:center;color:var(--accent);font-size:16px;letter-spacing:1.5px;margin-top:10px;">MT5 LOGIN DETAILS</h3>
-        </div>
-
-        <div class="field"><label>Broker</label><input id="link-broker" type="text" placeholder="e.g. RazorMarkets, AccuMarkets"></div>
-        <div class="field"><label>Login (Account Number)</label><input id="link-login" type="number" inputmode="numeric" placeholder="e.g. 3204917"></div>
-        <div class="field"><label>Password</label><input id="link-password" type="password" placeholder="Your MT5 trading password"></div>
-        <div class="field"><label>Server</label><input id="link-server" type="text" placeholder="e.g. AccuMarkets-Live, RazorMarkets-Demo"></div>
-        <div class="field"><label>Account Type</label>
-          <select id="link-account-type"><option value="live">Live</option><option value="demo">Demo</option></select>
-        </div>
-        <p class="footer-note" style="text-align:left;margin:0 0 12px;color:var(--yellow);">Enter the same <b>login, password and server</b> you use to sign in to MT5 (live or demo). Your password is encrypted before it is stored.</p>
-
-        <button id="btn-link-mt5" class="btn btn-start btn-block">LINK MT5 ACCOUNT DETAILS</button>
-        <p id="link-error" class="footer-note" style="color:#ef4444;"></p>
-      </div>
-
-      <!-- ---- EA-based (self-hosted terminal / VPS) ---- -->
-      <div id="mt5tab-ea" class="hidden">
-        <h3>Connect via EA</h3>
-        <p class="footer-note" style="text-align:left;margin-top:0;">For clients running MT5 themselves, or on a Windows VPS (does not need to be a laptop — a $5-15/mo VPS running 24/7 works too):<br>1. Tap "Generate Pairing Token" below.<br>2. Paste the token into the EA's <span class="mono">InpDeviceToken</span> input in MT5.<br>3. Attach <span class="mono">SERIES_X_ULTRA_SCANNER.mq5</span> to a chart. The MT5 password never leaves that terminal.</p>
-        <button id="btn-pair" class="btn btn-start btn-block" style="margin-top:12px;">GENERATE PAIRING TOKEN</button>
-        <div id="pairing-token-box" class="hidden" style="margin-top:12px;">
-          <div class="field"><label>Device Token — paste into EA</label><input id="pairing-token" readonly class="mono"></div>
-        </div>
-      </div>
+    <div class="cc-head">
+      <div class="cc-mark"><svg class="mt5-mark-svg" viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="30" r="11" fill="#e8c21a"/><circle cx="31" cy="30" r="11" fill="#1f7fe0"/><circle cx="24" cy="17" r="11" fill="#2fae4e"/><circle cx="24" cy="26" r="6" fill="#7b7f86"/></svg><span>MetaTrader<b>5</b></span></div>
+      <div class="cc-title"><h2>MT5 CONNECTION CENTRE</h2><p>Manage up to 5 trading accounts</p></div>
     </div>
+    <div class="cc-count"><span class="cc-dot" id="cc-dot"></span><span id="cc-count">0/5 CONNECTED</span></div>
+    <div id="cc-list"></div>
+    <div class="cc-hint"><span>ⓘ</span> Tap a card to connect · Hold 5 seconds to edit</div>
+  </section>
 
-    <div class="card hidden" id="mt5-connected-card">
-      <h3>Account</h3>
-      <div class="row"><span class="label">Method</span><span class="val" id="mt5-method">—</span></div>
-      <div class="row"><span class="label">Broker</span><span class="val" id="mt5-broker">—</span></div>
-      <div class="row"><span class="label">Account</span><span class="val mono" id="mt5-account">—</span></div>
-      <div class="row"><span class="label">Server</span><span class="val" id="mt5-server">—</span></div>
-      <div class="row"><span class="label">Currency</span><span class="val" id="mt5-currency">—</span></div>
-      <div class="row"><span class="label">Balance</span><span class="val mono" id="mt5-balance">—</span></div>
-      <div class="row"><span class="label">Equity</span><span class="val mono" id="mt5-equity">—</span></div>
-      <div class="row"><span class="label">Last Sync</span><span class="val mono" id="mt5-lastsync">—</span></div>
-      <div class="row"><span class="label">Status</span><span class="badge" id="mt5-status-badge">● CONNECTED</span></div>
-      <button id="btn-refresh-mt5" class="btn-secondary btn-block hidden" style="margin-top:10px;">REFRESH NOW</button>
-      <button id="btn-mt5-logout" class="btn btn-stop btn-block" style="margin-top:14px;">LOGOUT</button>
+  <section id="view-mt5login" class="view">
+    <div class="view-header"><button class="back-btn" id="login-back">←</button><div class="view-title" id="login-title">ACCOUNT 01</div></div>
+    <div class="card glow-card">
+      <div class="cc-mark" style="margin-bottom:10px;"><svg class="mt5-mark-svg" viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="30" r="11" fill="#e8c21a"/><circle cx="31" cy="30" r="11" fill="#1f7fe0"/><circle cx="24" cy="17" r="11" fill="#2fae4e"/><circle cx="24" cy="26" r="6" fill="#7b7f86"/></svg><span>MetaTrader<b>5</b></span></div>
+      <h3 style="color:var(--accent);letter-spacing:1.5px;">MT5 ACCOUNT LOGIN</h3>
+      <div class="field"><label>Broker Name</label><input id="lg-broker" type="text" autocomplete="off" placeholder="e.g. Exness"></div>
+      <div class="field"><label>Server</label><input id="lg-server" type="text" autocomplete="off" placeholder="e.g. Exness-MT5Real"></div>
+      <div class="field"><label>Account Number</label><input id="lg-login" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 3204917"></div>
+      <div class="field"><label>Password (MT5 trading password)</label>
+        <div class="pw-wrap"><input id="lg-password" type="password" autocomplete="off" placeholder="Enter account password"><button type="button" id="lg-eye" class="pw-eye" aria-label="Show password">👁</button></div>
+      </div>
+      <div class="field"><label>Account Type</label><div class="type-auto" id="lg-type">AUTO-DETECTED AFTER CONNECT (LIVE / DEMO)</div></div>
+      <p class="footer-note" style="text-align:left;margin:0 0 12px;">Use your real <b>trading password</b>, not the investor password. It is encrypted before it is stored and is only used for this one account.</p>
+      <button id="lg-connect" class="btn btn-start btn-block">⚡ CONNECT</button>
+      <div class="lg-status" id="lg-status"></div>
     </div>
+  </section>
+
+  <section id="view-quotes" class="view">
+    <div class="view-header"><button class="back-btn" data-back="dashboard">←</button><div class="view-title">QUOTES</div></div>
+    <div id="quotes-body"></div>
   </section>
 
   <!-- ================= ANALYTICS / SMART MONEY SCANNER VIEW ================= -->
@@ -273,6 +250,10 @@
 
       <div id="result-rows" style="margin-top:14px;"></div>
       <div id="result-conflict" class="hidden" style="margin-top:10px;color:var(--yellow);font-size:13px;"></div>
+      <div id="execute-box" class="hidden">
+        <button id="btn-execute" class="btn btn-execute btn-block">EXECUTE</button>
+        <div id="execute-results"></div>
+      </div>
       <h3 style="margin-top:16px;">Why This Signal Exists</h3>
       <div id="result-reasoning"></div>
     </div>
@@ -426,6 +407,14 @@
 
     <button class="drawer-item" id="drawer-logout" style="margin-top:14px;"><span class="di-icon" style="background:rgba(239,68,68,0.15);">🚪</span><span class="di-label">Logout</span></button>
     <div class="drawer-version"><span class="drawer-version-dot"></span>V1.0</div>
+  </div>
+
+  <div id="sx-modal" class="sx-modal hidden">
+    <div class="sx-modal-box card glow-card">
+      <h3 id="sx-modal-title"></h3>
+      <div id="sx-modal-body"></div>
+      <div class="sx-modal-actions" id="sx-modal-actions"></div>
+    </div>
   </div>
 
   <!-- ================= RUN TAB BAR (fixed; only shown while the scanner is running) ================= -->
