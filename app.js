@@ -25,7 +25,8 @@ const state = {
 function wireLogos() {
   const src = window.MORDECAI_LOGO_HERO || 'icons/icon-512.png';
   const avatarSrc = window.MORDECAI_LOGO_AVATAR || 'icons/icon-192.png';
-  ['login-avatar', 'hero-avatar', 'scan-avatar', 'drawer-avatar', 'status-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = src; });
+  ['login-avatar', 'scan-avatar', 'drawer-avatar', 'status-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = src; });
+  const circleEl = document.getElementById('hero-avatar'); if (circleEl) circleEl.src = window.MORDECAI_LOGO_CIRCLE || src;
   ['header-avatar', 'list-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = avatarSrc; });
   const bg = document.getElementById('bg-layer');
   if (bg) bg.style.backgroundImage = `url(${window.MORDECAI_LOGO_FULLBODY || src})`;
