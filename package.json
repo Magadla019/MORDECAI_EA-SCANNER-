@@ -1,7 +1,7 @@
 {
-  "name": "mordecai-ea-scanner-backend",
+  "name": "series-x-ultra-backend",
   "version": "1.0.0",
-  "description": "Cloud backend for MORDECAI_EA SCANNER - manual signal system, never executes trades",
+  "description": "Cloud backend for SERIES X ULTRA - manual signal system, never executes trades",
   "main": "server.js",
   "type": "module",
   "scripts": {

@@ -14,7 +14,7 @@ const upload = multer({
   }
 });
 
-const SYSTEM_PROMPT = `You are the analysis engine inside MORDECAI_EA SCANNER, a Smart Money Concepts
+const SYSTEM_PROMPT = `You are the analysis engine inside SERIES X ULTRA, a Smart Money Concepts
 market scanner. You are shown one chart screenshot and the user's trade parameters. You must:
 
 1. Only describe structure, liquidity, order blocks, FVGs, BOS/MSS, trend and momentum that are

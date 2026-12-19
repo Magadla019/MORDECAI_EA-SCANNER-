@@ -3,7 +3,7 @@ import fs from 'fs';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const dbPath = process.env.DB_PATH || './mordecai.db';
+const dbPath = process.env.DB_PATH || './seriesx.db';
 export const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
 

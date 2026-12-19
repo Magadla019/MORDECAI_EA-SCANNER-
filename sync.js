@@ -9,7 +9,7 @@ function connectionByToken(deviceToken) {
   return db.prepare('SELECT * FROM mt5_connections WHERE device_token = ?').get(deviceToken);
 }
 
-// --- Called by the MT5 EA (mt5-ea/MORDECAI_EA_SCANNER.mq5) --------------
+// --- Called by the MT5 EA (mt5-ea/SERIES_X_ULTRA_SCANNER.mq5) --------------
 // Read-only ingest: account snapshot + open positions + watched symbols.
 // There is no corresponding endpoint that sends trade instructions back.
 router.post('/account', (req, res) => {

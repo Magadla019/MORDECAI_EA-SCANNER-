@@ -1,4 +1,4 @@
-# MORDECAI_EA SCANNER
+# SERIES X ULTRA
 
 Smart Money Concepts market scanner and manual-trading signal dashboard.
 
@@ -13,7 +13,7 @@ pattern confluence, not certainty of outcome.
 ## What's in this repo
 
 ```
-mt5-ea/      MORDECAI_EA_SCANNER.mq5  — read-only EA, pushes data from MT5 to your backend
+mt5-ea/      SERIES_X_ULTRA_SCANNER.mq5  — read-only EA, pushes data from MT5 to your backend
 backend/     Node.js + Express API + SQLite — auth, sync, AI screenshot analysis, performance
 frontend/    Installable PWA (add-to-home-screen) — the dashboard you designed
 ```
@@ -21,12 +21,12 @@ frontend/    Installable PWA (add-to-home-screen) — the dashboard you designed
 ## 1. Push this to GitHub
 
 ```bash
-cd mordecai-ea-scanner
+cd series-x-ultra
 git init
 git add .
-git commit -m "Initial MORDECAI_EA SCANNER scaffold"
+git commit -m "Initial SERIES X ULTRA scaffold"
 git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/mordecai-ea-scanner.git
+git remote add origin https://github.com/YOUR_USERNAME/series-x-ultra.git
 git push -u origin main
 ```
 
@@ -42,7 +42,7 @@ Any Node host works (Railway, Render, Fly.io, a VPS). Example with Render:
    - `JWT_SECRET` — generate with `openssl rand -hex 32`
    - `ANTHROPIC_API_KEY` — from https://console.anthropic.com
    - `ALLOWED_ORIGINS` — the URL you'll host the frontend at (step 3)
-4. Deploy. Note the resulting URL, e.g. `https://mordecai-backend.onrender.com`.
+4. Deploy. Note the resulting URL, e.g. `https://seriesx-backend.onrender.com`.
 
 The AI screenshot analysis costs a small amount per call through the Anthropic API
 (pay-as-you-go) — it isn't free-tier by default.
@@ -52,9 +52,9 @@ The AI screenshot analysis costs a small amount per call through the Anthropic A
 Easiest option — GitHub Pages, since it's already in this repo:
 
 1. In your GitHub repo: **Settings → Pages → Deploy from branch → main → `/frontend`**.
-2. Your app will be live at `https://YOUR_USERNAME.github.io/mordecai-ea-scanner/`.
+2. Your app will be live at `https://YOUR_USERNAME.github.io/series-x-ultra/`.
 3. Open that URL on your phone in Chrome → menu → **Add to Home screen**.
-   The MORDECAI icon (from your uploaded image) will appear as an app icon.
+   The SERIES X ULTRA icon (from your uploaded image) will appear as an app icon.
 4. In the app, go to **Settings** and paste in your backend URL from step 2.
 
 ## 4. Connect MT5
@@ -81,7 +81,7 @@ Two ways, pick per client:
 ### Option B — EA (for clients who do run MT5 themselves, or you run it for them on a VPS)
 
 1. In the app: **☰ menu → MT5 Connection → EA / VPS tab → Generate Pairing Token**. Copy it.
-2. Open `mt5-ea/MORDECAI_EA_SCANNER.mq5` in MetaEditor, compile it, attach it to any
+2. Open `mt5-ea/SERIES_X_ULTRA_SCANNER.mq5` in MetaEditor, compile it, attach it to any
    chart in MT5 (doesn't need to be a laptop — a cheap Windows VPS, ~$5-15/mo,
    works fine and runs 24/7 independent of anyone's personal device).
 3. Set its inputs: `InpBackendURL` = your backend URL, `InpDeviceToken` = the pairing token.

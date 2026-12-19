@@ -47,7 +47,7 @@ export async function linkAccount({ login, password, server, label }) {
 
   if (!account) {
     account = await api.metatraderAccountApi.createAccount({
-      name: label || `MORDECAI-${login}`,
+      name: label || `SERIES X ULTRA-${login}`,
       type: 'cloud',
       login: String(login),
       password,

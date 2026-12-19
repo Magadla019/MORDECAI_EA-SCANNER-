@@ -1,4 +1,4 @@
--- MORDECAI_EA SCANNER database schema
+-- SERIES X ULTRA database schema
 -- SQLite. No MT5 master password is ever stored here.
 
 CREATE TABLE IF NOT EXISTS users (

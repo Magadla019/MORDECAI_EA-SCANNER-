@@ -4,12 +4,12 @@
 // command. All trades are placed manually by the user inside MT5.
 
 const STORAGE = {
-  token: 'mordecai_token',
-  email: 'mordecai_email',
-  backendUrl: 'mordecai_backend_url',
-  theme: 'mordecai_theme',
-  running: 'mordecai_running',
-  hideHero: 'mordecai_hide_hero'
+  token: 'seriesx_token',
+  email: 'seriesx_email',
+  backendUrl: 'seriesx_backend_url',
+  theme: 'seriesx_theme',
+  running: 'seriesx_running',
+  hideHero: 'seriesx_hide_hero'
 };
 
 const state = {
@@ -23,13 +23,13 @@ const state = {
 
 // ---------------- logo wiring (base64-embedded, never depends on file paths) ----------------
 function wireLogos() {
-  const src = window.MORDECAI_LOGO_HERO || 'icons/icon-512.png';
-  const avatarSrc = window.MORDECAI_LOGO_AVATAR || 'icons/icon-192.png';
+  const src = window.SERIESX_LOGO_HERO || 'icons/icon-512.png';
+  const avatarSrc = window.SERIESX_LOGO_AVATAR || 'icons/icon-192.png';
   ['login-avatar', 'scan-avatar', 'drawer-avatar', 'status-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = src; });
-  const circleEl = document.getElementById('hero-avatar'); if (circleEl) circleEl.src = window.MORDECAI_LOGO_CIRCLE || src;
+  const circleEl = document.getElementById('hero-avatar'); if (circleEl) circleEl.src = window.SERIESX_LOGO_CIRCLE || src;
   ['header-avatar', 'list-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = avatarSrc; });
   const bg = document.getElementById('bg-layer');
-  if (bg) bg.style.backgroundImage = `url(${window.MORDECAI_LOGO_FULLBODY || src})`;
+  if (bg) bg.style.backgroundImage = `url(${window.SERIESX_LOGO_FULLBODY || src})`;
 }
 wireLogos();
 
@@ -764,11 +764,11 @@ function applyPatternLockUI(on) {
   patternSetupNote.style.display = on ? 'block' : 'none';
 }
 patternToggle?.addEventListener('change', () => {
-  localStorage.setItem('mordecai_pattern_lock_pref', String(patternToggle.checked));
+  localStorage.setItem('seriesx_pattern_lock_pref', String(patternToggle.checked));
   applyPatternLockUI(patternToggle.checked);
 });
 {
-  const savedPatternPref = localStorage.getItem('mordecai_pattern_lock_pref') === 'true';
+  const savedPatternPref = localStorage.getItem('seriesx_pattern_lock_pref') === 'true';
   if (patternToggle) patternToggle.checked = savedPatternPref;
   applyPatternLockUI(savedPatternPref);
 }
@@ -779,9 +779,9 @@ patternToggle?.addEventListener('change', () => {
 // drawer design, but it doesn't do anything beyond remembering the choice.
 const drawOverToggle = document.getElementById('toggle-draw-over');
 drawOverToggle?.addEventListener('change', () => {
-  localStorage.setItem('mordecai_draw_over_pref', String(drawOverToggle.checked));
+  localStorage.setItem('seriesx_draw_over_pref', String(drawOverToggle.checked));
 });
-if (drawOverToggle) drawOverToggle.checked = localStorage.getItem('mordecai_draw_over_pref') === 'true';
+if (drawOverToggle) drawOverToggle.checked = localStorage.getItem('seriesx_draw_over_pref') === 'true';
 
 // ---------------- boot ----------------
 // Sign-in is optional, not a gate: the dashboard is usable either way, and

@@ -45,7 +45,7 @@
       <button class="menu-btn" id="open-menu"><svg viewBox="0 0 24 24" fill="none"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       <div class="header-pill">
         <img id="header-avatar" alt="SERIES X ULTRA">
-        <div><div class="hp-title">SERIES X ULTRA</div><div class="hp-sub">SMART MONEY CONCEPTS</div></div>
+        <div><div class="hp-title">SERIES X ULTRA</div><div class="hp-sub">SERIES X V1 ULTRA</div></div>
       </div>
       <button class="mt5-pill" id="mt5-header-pill"><span class="mt5-pill-dot" id="mt5-pill-dot"></span>MT5 <svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
@@ -118,7 +118,7 @@
       </button>
     </div>
 
-    <div class="card" style="margin-top:16px;">
+    <div class="card glow-card" style="margin-top:16px;">
       <h3>System Status</h3>
       <div class="row"><span class="label">MT5</span><span class="val" id="stat-mt5">DISCONNECTED</span></div>
       <div class="row"><span class="label">Cloud</span><span class="val" id="stat-cloud">CHECKING…</span></div>
@@ -126,7 +126,7 @@
       <div class="row"><span class="label">Last Sync</span><span class="val mono" id="stat-lastsync">—</span></div>
     </div>
 
-    <div class="card" id="engines-card">
+    <div class="card glow-card" id="engines-card">
       <h3>Strategy Engine Status</h3>
       <div id="engine-list"></div>
     </div>
@@ -167,7 +167,7 @@
       <!-- ---- EA-based (self-hosted terminal / VPS) ---- -->
       <div id="mt5tab-ea" class="hidden">
         <h3>Connect via EA</h3>
-        <p class="footer-note" style="text-align:left;margin-top:0;">For clients running MT5 themselves, or on a Windows VPS (does not need to be a laptop — a $5-15/mo VPS running 24/7 works too):<br>1. Tap "Generate Pairing Token" below.<br>2. Paste the token into the EA's <span class="mono">InpDeviceToken</span> input in MT5.<br>3. Attach <span class="mono">MORDECAI_EA_SCANNER.mq5</span> to a chart. The MT5 password never leaves that terminal.</p>
+        <p class="footer-note" style="text-align:left;margin-top:0;">For clients running MT5 themselves, or on a Windows VPS (does not need to be a laptop — a $5-15/mo VPS running 24/7 works too):<br>1. Tap "Generate Pairing Token" below.<br>2. Paste the token into the EA's <span class="mono">InpDeviceToken</span> input in MT5.<br>3. Attach <span class="mono">SERIES_X_ULTRA_SCANNER.mq5</span> to a chart. The MT5 password never leaves that terminal.</p>
         <button id="btn-pair" class="btn btn-start btn-block" style="margin-top:12px;">GENERATE PAIRING TOKEN</button>
         <div id="pairing-token-box" class="hidden" style="margin-top:12px;">
           <div class="field"><label>Device Token — paste into EA</label><input id="pairing-token" readonly class="mono"></div>

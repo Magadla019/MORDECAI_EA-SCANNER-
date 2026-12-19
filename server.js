@@ -32,7 +32,7 @@ app.use(express.json({ limit: '2mb' }));
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
 app.use(limiter);
 
-app.get('/api/health', (req, res) => res.json({ ok: true, service: 'MORDECAI_EA SCANNER backend' }));
+app.get('/api/health', (req, res) => res.json({ ok: true, service: 'SERIES X ULTRA backend' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/sync', syncRoutes);
@@ -50,4 +50,4 @@ app.use((err, req, res, next) => {
 });
 
 const port = process.env.PORT || 8080;
-app.listen(port, () => console.log(`MORDECAI_EA SCANNER backend running on port ${port}`));
+app.listen(port, () => console.log(`SERIES X ULTRA backend running on port ${port}`));

@@ -440,3 +440,20 @@ input,select{font-family:inherit; color:var(--text); background:var(--glass); bo
 .icon-btn-block > *{ position:relative; z-index:1; }
 .icon-circle-glyph svg [stroke="#ff2b3d"]{ stroke:var(--accent); }
 .lr-icon svg [stroke="#ff2b3d"]{ stroke:var(--accent); }
+
+/* System Status + Strategy Engine Status: same neon glass as the dashboard bars (theme-aware) */
+.card.glow-card{
+  border:2px solid var(--accent); border-radius:30px; padding:20px 20px;
+  background:linear-gradient(180deg, color-mix(in srgb, var(--accent) 14%, #0a0c12) 0%, rgba(10,12,18,0.94) 40%, rgba(4,6,10,0.97) 100%);
+  box-shadow:0 0 12px var(--accent), 0 0 28px var(--accent-glow), inset 0 0 16px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.14);
+}
+.card.glow-card::before{
+  inset:auto; left:0; right:0; top:0; height:22%; padding:0; border-radius:0;
+  -webkit-mask:none; mask:none;
+  background:linear-gradient(180deg, rgba(255,255,255,0.09), rgba(255,255,255,0));
+}
+.card.glow-card::after{
+  content:''; position:absolute; left:8%; right:8%; bottom:0; height:2px; pointer-events:none;
+  background:linear-gradient(90deg, transparent, var(--accent), transparent); filter:blur(1px);
+}
+.card.glow-card > *{ position:relative; z-index:1; }
