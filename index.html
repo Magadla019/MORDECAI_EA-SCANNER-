@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05070a">
-<title>MORDECAI_EA SCANNER</title>
+<title>SERIES X ULTRA</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="icon" href="icons/icon-192.png">
@@ -22,8 +22,8 @@
       <button class="back-btn" data-back="dashboard">←</button><div class="view-title">Account</div>
     </div>
     <div class="hero">
-      <div class="ring"><img id="login-avatar" alt="MORDECAI"></div>
-      <h1 class="brand-title" style="font-size:22px;font-weight:700;letter-spacing:1px;">MORDECAI<span style="color:var(--accent)">_EA</span> SCANNER</h1>
+      <div class="ring"><img id="login-avatar" alt="SERIES X ULTRA"></div>
+      <h1 class="brand-title" style="font-size:22px;font-weight:700;letter-spacing:1px;">SERIES X ULTRA</h1>
       <div class="sub" style="letter-spacing:3px;font-size:11px;color:var(--text-dim);margin-top:4px;">SMART MONEY CONCEPTS</div>
       <div class="tagline">PRECISION. DISCIPLINE. ANALYSIS.</div>
     </div>
@@ -44,8 +44,8 @@
     <div class="topbar-simple">
       <button class="menu-btn" id="open-menu"><svg viewBox="0 0 24 24" fill="none"><path d="M3 6h18M3 12h18M3 18h18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
       <div class="header-pill">
-        <img id="header-avatar" alt="MORDECAI">
-        <div><div class="hp-title">MORDECAI<span>_EA</span> SCANNER</div><div class="hp-sub">SMART MONEY CONCEPTS</div></div>
+        <img id="header-avatar" alt="SERIES X ULTRA">
+        <div><div class="hp-title">SERIES X ULTRA</div><div class="hp-sub">SMART MONEY CONCEPTS</div></div>
       </div>
       <button class="mt5-pill" id="mt5-header-pill"><span class="mt5-pill-dot" id="mt5-pill-dot"></span>MT5 <svg viewBox="0 0 24 24" width="12" height="12"><path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
@@ -59,14 +59,14 @@
     </div>
 
     <button id="install-banner" class="install-banner hidden">
-      <span>📲 Install MORDECAI_EA SCANNER as an app</span>
+      <span>📲 Install SERIES X ULTRA as an app</span>
       <span class="install-go">Install</span>
     </button>
 
     <div class="hero-viewport">
       <div class="hero">
-        <div class="ring"><img id="hero-avatar" alt="MORDECAI"></div>
-        <div class="hero-name">MORDECAI<span>_EA</span> SCANNER</div>
+        <div class="ring"><img id="hero-avatar" alt="SERIES X ULTRA"></div>
+        <div class="hero-name">SERIES X ULTRA</div>
         <div class="tagline">PRECISION. DISCIPLINE. ANALYSIS.</div>
         <button class="run-state stopped" id="run-state"><span class="run-dot"></span>NOT RUNNING<span class="run-dot"></span></button>
       </div>
@@ -90,15 +90,19 @@
           </div>
         </div>
 
-        <div class="powered-badge-wrap"><span class="powered-badge">Powered by <b>MORDECAI AI ENGINE</b></span></div>
+        <div class="powered-badge-wrap"><span class="powered-badge">Powered by <b>SERIES AI ENGINE</b></span></div>
       </div>
     </div>
 
     <div class="list-rows" style="margin-top:14px;">
-      <button class="list-row" data-view="mt5">
+      <div class="list-row lr-static">
         <img class="lr-thumb" id="list-avatar" alt="">
-        <div class="lr-mid"><div class="lr-title">MORDECAI_EA SCANNER</div><div class="lr-sub run-color" id="lr-status">RUNNING</div></div>
-        <span class="lr-chevron">›</span>
+        <div class="lr-mid"><div class="lr-title">SERIES X ULTRA</div><div class="lr-sub run-color" id="lr-status">RUNNING</div></div>
+      </div>
+      <button class="list-row" data-view="analytics">
+        <div class="lr-icon"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="12" width="4" height="9" rx="1" fill="#3ba9ff"/><rect x="10" y="7" width="4" height="14" rx="1" fill="#22e07a"/><rect x="17" y="3" width="4" height="18" rx="1" fill="#ff2b3d"/></svg></div>
+        <div class="lr-mid"><div class="lr-title">CHART SCANNER</div><div class="lr-sub">AI-powered market analysis</div></div>
+        <span class="lr-bubble">💬</span>
       </button>
       <button class="list-row" data-view="live">
         <div class="lr-icon"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="9" width="3" height="10" fill="#22e07a"/><rect x="8" y="4" width="3" height="15" fill="#ff2b3d"/><rect x="13" y="12" width="3" height="7" fill="#22e07a"/><rect x="18" y="2" width="3" height="17" fill="#ff2b3d"/></svg></div>
@@ -111,11 +115,6 @@
         <div class="lr-mid"><div class="lr-title">PERFORMANCE</div><div class="lr-sub">Today's P/L</div></div>
         <div class="lr-value mono" id="lr-pl">—</div>
         <span class="lr-chevron">›</span>
-      </button>
-      <button class="list-row" data-view="analytics">
-        <div class="lr-icon"><svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="12" width="4" height="9" rx="1" fill="#3ba9ff"/><rect x="10" y="7" width="4" height="14" rx="1" fill="#22e07a"/><rect x="17" y="3" width="4" height="18" rx="1" fill="#ff2b3d"/></svg></div>
-        <div class="lr-mid"><div class="lr-title">CHART SCANNER</div><div class="lr-sub">AI-powered market analysis</div></div>
-        <span class="lr-bubble">💬</span>
       </button>
     </div>
 
@@ -373,7 +372,7 @@
     <div class="drawer-head">
       <img id="drawer-avatar" class="drawer-avatar" alt="">
       <div class="drawer-head-mid">
-        <div class="drawer-head-name">MORDECAI<span>_EA</span> SCANNER</div>
+        <div class="drawer-head-name">SERIES X ULTRA</div>
         <div class="drawer-head-status" id="drawer-status"><span class="run-dot" id="drawer-status-dot"></span>NOT RUNNING</div>
       </div>
       <button class="drawer-close" id="close-menu">✕</button>
@@ -456,7 +455,7 @@
     <div class="status-card">
       <img id="status-avatar" class="status-avatar" alt="">
       <div class="status-owner" id="status-owner">Guest</div>
-      <div class="status-botname">MORDECAI_EA SCANNER</div>
+      <div class="status-botname">SERIES X ULTRA</div>
       <div class="status-actions">
         <div class="status-action"><span class="status-dot-mini" id="status-mini-dot"></span>STATUS</div>
         <button class="status-action" id="status-close">✕ CLOSE</button>

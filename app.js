@@ -1,4 +1,4 @@
-// MORDECAI_EA SCANNER - frontend app logic
+// SERIES X ULTRA - frontend app logic
 // This file only ever calls read/analysis endpoints on the backend.
 // There is no code path anywhere in this app that sends a trade-execution
 // command. All trades are placed manually by the user inside MT5.
@@ -363,7 +363,7 @@ document.getElementById('btn-link-mt5').addEventListener('click', async () => {
     return;
   }
 
-  const label = `${broker || 'MORDECAI'}-${accountType}-${login}`;
+  const label = `${broker || 'SERIESXULTRA'}-${accountType}-${login}`;
   const btn = document.getElementById('btn-link-mt5');
   btn.textContent = 'LINKING…';
   try {
