@@ -155,3 +155,15 @@ Still worth doing before trusting this with a live account:
 * Each EXECUTE is idempotent per account (unique key + order comment `SX-xxxxxxxx`), so retries cannot double-trade.
 * The EA refuses an EXECUTE if the symbol is not allowed, the price has left the entry zone, SL/TP are on the wrong side, max positions is reached, or the lot would risk far more than intended.
 * A token only works for the account it was first paired with.
+
+---
+
+## Licences and the admin website
+
+* Open `https://YOUR-BACKEND/admin` and sign in with `ADMIN_PASSWORD` (set it on the server, 10+ characters).
+* **Generate key** → you get a Client ID + key to send to the client. The key is shown **once**; only a scrambled copy is stored.
+* The client opens the app → **Activate** → enters ID + key. The first phone that activates is locked in: the same key on another phone is refused.
+* **New phone** (reset device) lets the client move to a new phone. **New key** replaces a leaked key. **Revoke** locks the client out at once and stops their EAs. **+ Days** extends an expiry.
+* Overview shows licences, connected accounts, EAs online and running, and each client's five accounts. **Stop all EAs** is a kill switch (open trades are never closed).
+* Edit `frontend/config.js` and put your backend address in `SERIESX_BACKEND_URL` before sharing the app, so clients never type it.
+* The owner can still use **Owner login** (email + password) on the activation screen.

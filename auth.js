@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { nanoid } from 'nanoid';
 import db from '../db.js';
+import { licenseStatus, hashDevice, safeEq } from '../lib/license.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -10,13 +11,28 @@ const JWT_SECRET = process.env.JWT_SECRET;
 export function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
   const token = header.startsWith('Bearer ') ? header.slice(7) : null;
-  if (!token) return res.status(401).json({ error: 'Missing auth token' });
-  try {
-    req.userId = jwt.verify(token, JWT_SECRET).userId;
-    next();
-  } catch {
-    return res.status(401).json({ error: 'Invalid or expired token' });
+  if (!token) return res.status(401).json({ error: 'Missing auth token', code: 'AUTH_REQUIRED' });
+  let payload;
+  try { payload = jwt.verify(token, JWT_SECRET); }
+  catch { return res.status(401).json({ error: 'Invalid or expired token', code: 'AUTH_EXPIRED' }); }
+
+  // Licensed clients: licence must still be valid and the request must come from the ONE device it is bound to.
+  if (payload.lic) {
+    const lic = db.prepare('SELECT * FROM licenses WHERE id=?').get(payload.lic);
+    if (!lic) return res.status(403).json({ error: 'Licence not found.', code: 'LICENSE_REVOKED' });
+    const st = licenseStatus(lic);
+    if (st === 'revoked') return res.status(403).json({ error: 'This licence has been revoked.', code: 'LICENSE_REVOKED' });
+    if (st === 'expired') return res.status(403).json({ error: 'This licence has expired.', code: 'LICENSE_EXPIRED' });
+    const dev = req.get('x-device');
+    if (!lic.device_hash || !dev || !safeEq(hashDevice(dev), lic.device_hash)) {
+      return res.status(403).json({ error: 'This licence is bound to a different device.', code: 'LICENSE_OTHER_DEVICE' });
+    }
+    if (!lic.last_seen_at || Date.now() - lic.last_seen_at > 60_000) {
+      db.prepare('UPDATE licenses SET last_seen_at=? WHERE id=?').run(Date.now(), lic.id);
+    }
   }
+  req.userId = payload.userId;
+  next();
 }
 
 router.post('/register', async (req, res) => {

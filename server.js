@@ -9,6 +9,13 @@ import analyzeRoutes from './routes/analyze.js';
 import signalsRoutes from './routes/signals.js';
 import performanceRoutes from './routes/performance.js';
 import mt5linkRoutes from './routes/mt5link.js';
+import accountsRoutes from './routes/accounts.js';
+import controlRoutes from './routes/control.js';
+import eaRoutes from './routes/ea.js';
+import licenseRoutes from './routes/license.js';
+import adminRoutes from './routes/admin.js';
+import path from 'path';
+import { fileURLToPath } from 'url';
 
 dotenv.config();
 
@@ -29,7 +36,7 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '2mb' }));
 
-const limiter = rateLimit({ windowMs: 60 * 1000, max: 120 });
+const limiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
 app.use(limiter);
 
 app.get('/api/health', (req, res) => res.json({ ok: true, service: 'SERIES X ULTRA backend' }));
@@ -40,9 +47,17 @@ app.use('/api/analyze', analyzeRoutes);
 app.use('/api/signals', signalsRoutes);
 app.use('/api/performance', performanceRoutes);
 app.use('/api/mt5', mt5linkRoutes);
+app.use('/api/accounts', accountsRoutes);
+app.use('/api/control', controlRoutes);
+app.use('/api/ea', eaRoutes);
+app.use('/api/license', licenseRoutes);
+app.use('/api/admin', adminRoutes);
+const __dir = path.dirname(fileURLToPath(import.meta.url));
+app.get('/admin', (req, res) => res.sendFile(path.join(__dir, 'admin', 'admin.html')));
 
-// This backend intentionally has no endpoint that places, closes, or modifies
-// MT5 trades. All execution happens manually, by the user, inside MT5.
+// This backend never places, closes or modifies a trade itself. It queues instructions that the user's OWN EA,
+// running in the user's own MT5 terminal, picks up (/api/ea/poll), validates, and executes. Execution is only
+// reported as done when that EA returns a real broker ticket (/api/ea/ack).
 
 app.use((err, req, res, next) => {
   console.error(err);

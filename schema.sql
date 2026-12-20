@@ -1,5 +1,5 @@
 -- SERIES X ULTRA database schema
--- SQLite. No MT5 master password is ever stored here.
+-- SQLite. MT5 passwords are stored only AES-256-GCM encrypted (see crypto.js).
 
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
@@ -83,3 +83,71 @@ CREATE TABLE IF NOT EXISTS signals (
 
 CREATE INDEX IF NOT EXISTS idx_signals_user ON signals(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_trade_history_conn ON trade_history(connection_id, closed_at DESC);
+
+-- ===== Multi-account (5 slots) =====
+-- Per-account trading configuration. One row per connection (= per slot). Never shared between accounts.
+CREATE TABLE IF NOT EXISTS account_settings (
+  connection_id TEXT PRIMARY KEY REFERENCES mt5_connections(id),
+  allowed_symbols_json TEXT NOT NULL DEFAULT '[]',
+  max_positions INTEGER NOT NULL DEFAULT 1,
+  max_lot REAL NOT NULL DEFAULT 0.01,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL
+);
+
+-- Symbols exactly as the broker reports them (from MetaApi or from the EA), per account.
+CREATE TABLE IF NOT EXISTS account_symbols (
+  connection_id TEXT NOT NULL REFERENCES mt5_connections(id),
+  name TEXT NOT NULL,
+  description TEXT,
+  digits INTEGER,
+  contract_size REAL,
+  tick_size REAL,
+  tick_value REAL,
+  volume_min REAL,
+  volume_max REAL,
+  volume_step REAL,
+  trade_mode INTEGER,
+  batch TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (connection_id, name)
+);
+
+-- Instructions for the EA running in the user's own terminal. The EA polls for these.
+-- (connection_id, idempotency_key) is UNIQUE so a retry can never create a second order.
+CREATE TABLE IF NOT EXISTS commands (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id),
+  connection_id TEXT NOT NULL REFERENCES mt5_connections(id),
+  type TEXT NOT NULL,                      -- 'signal'
+  signal_id TEXT,
+  payload_json TEXT NOT NULL,
+  idempotency_key TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',  -- pending | sent | done | failed | expired
+  attempts INTEGER NOT NULL DEFAULT 0,
+  result_json TEXT,
+  expires_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  UNIQUE(connection_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_commands_conn ON commands(connection_id, status);
+CREATE INDEX IF NOT EXISTS idx_commands_signal ON commands(signal_id);
+
+-- ===== Licences (one per client; key is shown once and stored only as a hash) =====
+CREATE TABLE IF NOT EXISTS licenses (
+  id TEXT PRIMARY KEY,
+  client_id TEXT UNIQUE NOT NULL,          -- the ID you send to the client, e.g. SXU-482917
+  client_name TEXT,
+  key_hash TEXT NOT NULL,                  -- HMAC of the key; the key itself is never stored
+  status TEXT NOT NULL DEFAULT 'unused',   -- unused | active | revoked
+  user_id TEXT REFERENCES users(id),
+  device_hash TEXT,                        -- set by the first phone that activates; no other device can use the licence
+  activated_at INTEGER,
+  last_seen_at INTEGER,
+  expires_at INTEGER,
+  failed_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER,
+  notes TEXT,
+  created_at INTEGER NOT NULL
+);

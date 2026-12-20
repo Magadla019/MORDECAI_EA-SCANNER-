@@ -24,5 +24,7 @@ services:
         sync: false
       - key: ALLOWED_ORIGINS
         sync: false          # e.g. https://YOUR_USERNAME.github.io
+      - key: ADMIN_PASSWORD
+        sync: false          # 10+ characters, for the /admin website
       - key: REGISTRATION_ENABLED
         value: "true"        # set false again after you create your account

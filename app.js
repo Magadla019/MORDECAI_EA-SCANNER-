@@ -9,13 +9,14 @@ const STORAGE = {
   backendUrl: 'seriesx_backend_url',
   theme: 'seriesx_theme',
   running: 'seriesx_running',
-  hideHero: 'seriesx_hide_hero'
+  hideHero: 'seriesx_hide_hero',
+  device: 'seriesx_device'
 };
 
 const state = {
   token: localStorage.getItem(STORAGE.token) || null,
   email: localStorage.getItem(STORAGE.email) || '',
-  backendUrl: localStorage.getItem(STORAGE.backendUrl) || '',
+  backendUrl: localStorage.getItem(STORAGE.backendUrl) || window.SERIESX_BACKEND_URL || '',
   running: localStorage.getItem(STORAGE.running) === 'true',
   authMode: 'login',
   pollTimer: null
@@ -34,15 +35,30 @@ function wireLogos() {
 wireLogos();
 
 // ---------------- helpers ----------------
+// A random secret created once on this phone. The licence is tied to it, so the key cannot be used on another device.
+function deviceSecret() {
+  let d = localStorage.getItem(STORAGE.device);
+  if (!d) {
+    const b = new Uint8Array(32); crypto.getRandomValues(b);
+    d = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(STORAGE.device, d);
+  }
+  return d;
+}
+
 function api(path, opts = {}) {
   if (!state.backendUrl) throw new Error('Set your backend URL in Settings first');
   const headers = { ...(opts.headers || {}) };
-  if (state.token) headers['Authorization'] = `Bearer ${state.token}`;
+  if (state.token) { headers['Authorization'] = `Bearer ${state.token}`; headers['x-device'] = deviceSecret(); }
   if (!(opts.body instanceof FormData) && opts.body) headers['Content-Type'] = 'application/json';
   return fetch(state.backendUrl.replace(/\/$/, '') + path, { ...opts, headers })
     .then(async (r) => {
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error || `Request failed (${r.status})`);
+      if (!r.ok) {
+        // Licence revoked/expired/moved, or session ended: back to the activation screen.
+        if (state.token && (String(data.code || '').startsWith('LICENSE_') || data.code === 'AUTH_EXPIRED')) forceSignOut(data.error);
+        throw new Error(data.error || `Request failed (${r.status})`);
+      }
       return data;
     });
 }
@@ -60,6 +76,7 @@ function fmtTime(ts) {
 
 // ---------------- view navigation ----------------
 function showView(name) {
+  if (!state.token && name !== 'login') name = 'login';   // nothing is reachable without an activated licence or owner login
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById(`view-${name}`).classList.add('active');
   closeDrawer();
@@ -127,6 +144,43 @@ authSubmit.addEventListener('click', async () => {
   }
 });
 
+// ---------------- licence activation ----------------
+function showAuthCard(which) {
+  document.getElementById('lic-card').classList.toggle('hidden', which !== 'license');
+  document.getElementById('owner-card').classList.toggle('hidden', which !== 'owner');
+}
+document.getElementById('lic-owner-link').addEventListener('click', () => showAuthCard('owner'));
+document.getElementById('owner-lic-link').addEventListener('click', () => showAuthCard('license'));
+
+document.getElementById('lic-submit').addEventListener('click', async () => {
+  const err = document.getElementById('lic-error');
+  err.textContent = '';
+  const clientId = document.getElementById('lic-id').value.trim();
+  const key = document.getElementById('lic-key').value.trim();
+  if (!clientId || !key) { err.textContent = 'Enter your Client ID and licence key.'; return; }
+  if (!state.backendUrl) {
+    const url = prompt('Enter the server address your provider gave you:');
+    if (!url) return;
+    state.backendUrl = url.trim();
+    localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
+  }
+  const btn = document.getElementById('lic-submit'); btn.disabled = true;
+  try {
+    const data = await api('/api/license/activate', { method: 'POST', body: JSON.stringify({ clientId, key, device: deviceSecret() }) });
+    state.token = data.token; state.email = data.clientId;
+    localStorage.setItem(STORAGE.token, data.token); localStorage.setItem(STORAGE.email, data.clientId);
+    document.getElementById('lic-key').value = '';
+    refreshAccountCard(); showView('dashboard'); startPolling();
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+
+function forceSignOut(message) {
+  logout();
+  showAuthCard('license');
+  document.getElementById('lic-error').textContent = message || 'Please activate again.';
+}
+
 function logout() {
   localStorage.removeItem(STORAGE.token);
   localStorage.removeItem(STORAGE.email);
@@ -137,7 +191,7 @@ function logout() {
   refreshAccountCard();
   // Signing out no longer locks you out of the dashboard - it's optional,
   // so just land back on the account screen instead of a hard gate.
-  document.getElementById('login-back-row').style.display = 'flex';
+  document.getElementById('login-back-row').style.display = 'none';
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById('view-login').classList.add('active');
 }
@@ -1087,8 +1141,7 @@ if (drawOverToggle) drawOverToggle.checked = localStorage.getItem('seriesx_draw_
 // no need to log in again on this device until you explicitly sign out.
 renderEngines(false);
 refreshAccountCard();
-showView('dashboard');
-startPolling();
+if (state.token) { showView('dashboard'); startPolling(); } else { document.getElementById('login-back-row').style.display = 'none'; showView('login'); }
 setRunning(state.running);
 
 if ('serviceWorker' in navigator) {

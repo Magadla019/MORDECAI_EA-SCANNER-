@@ -10,6 +10,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="styles.css">
 <script src="logo-data.js"></script>
+<script src="config.js"></script>
 </head>
 <body>
 <div class="bg-layer" id="bg-layer"></div>
@@ -27,12 +28,22 @@
       <div class="sub" style="letter-spacing:3px;font-size:11px;color:var(--text-dim);margin-top:4px;">SMART MONEY CONCEPTS</div>
       <div class="tagline">PRECISION. DISCIPLINE. ANALYSIS.</div>
     </div>
-    <div class="card">
+    <div class="card glow-card" id="lic-card">
+      <h3 style="color:var(--accent);letter-spacing:1.5px;">ACTIVATE YOUR LICENCE</h3>
+      <div class="field"><label>Client ID</label><input id="lic-id" type="text" autocomplete="off" autocapitalize="characters" placeholder="e.g. SXU-482917"></div>
+      <div class="field"><label>Licence key</label><input id="lic-key" type="text" autocomplete="off" autocapitalize="characters" placeholder="SXU-XXXX-XXXX-XXXX-XXXX"></div>
+      <button id="lic-submit" class="btn btn-start btn-block">ACTIVATE</button>
+      <p id="lic-error" class="footer-note" style="color:#ef4444;"></p>
+      <p class="footer-note">Your key is tied to this phone the first time you activate. It cannot be used on any other device.</p>
+      <button id="lic-owner-link" class="btn-secondary btn-block" style="margin-top:6px;">Owner login</button>
+    </div>
+    <div class="card hidden" id="owner-card">
       <h3 id="auth-mode-label">Sign In</h3>
       <div class="field"><label>Email</label><input id="auth-email" type="email" autocomplete="username"></div>
       <div class="field"><label>Password</label><input id="auth-password" type="password" autocomplete="current-password"></div>
       <button id="auth-submit" class="btn btn-start btn-block">SIGN IN</button>
       <button id="auth-toggle" class="btn-secondary btn-block" style="margin-top:10px;">Need an account? Register</button>
+      <button id="owner-lic-link" class="btn-secondary btn-block" style="margin-top:10px;">Use a licence instead</button>
       <p id="auth-error" class="footer-note" style="color:#ef4444;"></p>
       <p class="footer-note">You'll stay signed in on this device — no need to log in again next time.</p>
     </div>

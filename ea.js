@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import db from '../db.js';
 import { saveSnapshot, settingsFor } from '../lib/slots.js';
+import { licenseGate } from '../lib/license.js';
 
 // Endpoints called by the EA running in the user's own MT5 terminal (authenticated by that slot's pairing token).
 const router = Router();
@@ -36,7 +37,8 @@ router.post('/poll', (req, res) => {
   db.prepare(`UPDATE commands SET status='expired', updated_at=? WHERE status IN ('pending','sent') AND expires_at<?`).run(now, now);
 
   let commands = [];
-  const live = c.status === 'connected' && c.running;
+  const gate = licenseGate(c.user_id);          // a revoked/expired licence stops its EAs too
+  const live = c.status === 'connected' && c.running && gate.ok;
   if (live) {
     // 'sent' commands whose ack never arrived are offered again; the EA de-duplicates by order comment.
     const due = db.prepare(`SELECT * FROM commands WHERE connection_id=? AND (status='pending' OR (status='sent' AND updated_at<?)) AND expires_at>?`)
@@ -50,7 +52,7 @@ router.post('/poll', (req, res) => {
   res.json({
     ok: true,
     config: {
-      running: !!(c.status === 'connected' && c.running && s?.enabled),
+      running: !!(c.status === 'connected' && c.running && s?.enabled && gate.ok),
       allowed_symbols: s?.allowed_symbols || [], max_positions: s?.max_positions || 0, max_lot: s?.max_lot || 0
     },
     commands
