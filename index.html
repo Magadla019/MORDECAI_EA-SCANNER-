@@ -35,19 +35,9 @@
       <button id="lic-submit" class="btn btn-start btn-block">ACTIVATE</button>
       <p id="lic-error" class="footer-note" style="color:#ef4444;"></p>
       <p class="footer-note">Your key is tied to this phone the first time you activate. It cannot be used on any other device.</p>
-      <button id="lic-owner-link" class="btn-secondary btn-block" style="margin-top:6px;">Owner login</button>
+      <button id="lic-admin-link" class="btn-secondary btn-block" style="margin-top:6px;">Admin</button>
     </div>
-    <div class="card hidden" id="owner-card">
-      <h3 id="auth-mode-label">Sign In</h3>
-      <div class="field"><label>Email</label><input id="auth-email" type="email" autocomplete="username"></div>
-      <div class="field"><label>Password</label><input id="auth-password" type="password" autocomplete="current-password"></div>
-      <button id="auth-submit" class="btn btn-start btn-block">SIGN IN</button>
-      <button id="auth-toggle" class="btn-secondary btn-block" style="margin-top:10px;">Need an account? Register</button>
-      <button id="owner-lic-link" class="btn-secondary btn-block" style="margin-top:10px;">Use a licence instead</button>
-      <p id="auth-error" class="footer-note" style="color:#ef4444;"></p>
-      <p class="footer-note">You'll stay signed in on this device — no need to log in again next time.</p>
-    </div>
-    <p class="footer-note">Set your backend URL once in Settings after signing in.<br>This tool never places, closes, or modifies trades automatically.</p>
+    <p class="footer-note">Need a licence? Contact your provider.</p>
   </section>
 
   <!-- ================= DASHBOARD VIEW ================= -->
@@ -315,6 +305,24 @@
   </section>
 
   <!-- ================= SETTINGS VIEW ================= -->
+  <section id="view-admin" class="view">
+    <div class="view-header"><button class="back-btn" id="admin-back">←</button><div class="view-title">ADMIN</div></div>
+    <div class="card glow-card">
+      <div class="adm-stats" id="adm-stats"></div>
+      <button class="btn btn-secondary btn-block" id="adm-kill-all" style="margin-top:12px;">⛔ STOP ALL EAs (ALL CLIENTS)</button>
+      <p class="footer-note" id="adm-srv"></p>
+    </div>
+    <div class="card glow-card">
+      <h3>CREATE A LICENCE</h3>
+      <div class="field"><label>Client name</label><input id="adm-name" type="text" placeholder="For you to recognise them"></div>
+      <div class="field"><label>Client ID (empty = automatic)</label><input id="adm-id" type="text" autocapitalize="characters" placeholder="e.g. SXU-482917"></div>
+      <div class="field"><label>Valid for days (empty = no expiry)</label><input id="adm-days" type="number" min="1" placeholder="e.g. 30"></div>
+      <button class="btn btn-start btn-block" id="adm-create">GENERATE KEY</button>
+      <p class="footer-note" id="adm-create-err" style="color:#ef4444;"></p>
+    </div>
+    <div class="card glow-card"><h3>CLIENTS &amp; LICENCES</h3><div id="adm-list"><p class="footer-note">Loading…</p></div></div>
+  </section>
+
   <section id="view-settings" class="view">
     <div class="view-header"><button class="back-btn" data-back="dashboard">←</button><div class="view-title">Settings</div></div>
 
@@ -355,6 +363,7 @@
     <div class="card">
       <button id="btn-logout" class="btn btn-stop btn-block">LOG OUT</button>
     </div>
+      <button id="settings-admin-link" class="btn-secondary btn-block" style="margin:6px 0 90px;">Admin</button>
   </section>
 
 

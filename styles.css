@@ -559,3 +559,18 @@ input,select{font-family:inherit; color:var(--text); background:var(--glass); bo
   box-shadow:0 0 14px var(--accent), 0 0 30px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.3); }
 .btn-execute:disabled{ opacity:.55; }
 #execute-results{ margin-top:10px; }
+
+/* admin area (inside the app) */
+.adm-stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.adm-stat{ background:rgba(8,11,16,0.8); border:1px solid var(--glass-border); border-radius:14px; padding:10px 6px; text-align:center; }
+.adm-stat b{ display:block; font-size:20px; } .adm-stat span{ font-size:9px; letter-spacing:.6px; color:var(--text-dim); }
+.adm-lic{ border-top:1px solid rgba(255,255,255,0.08); padding:14px 0; } .adm-lic:first-child{ border-top:0; }
+.adm-head{ display:flex; justify-content:space-between; gap:10px; align-items:flex-start; margin-bottom:4px; }
+.adm-dim{ color:var(--text-dim); font-size:11px; }
+.adm-badge{ padding:3px 10px; border-radius:20px; font-size:10px; font-weight:800; letter-spacing:.8px; border:1px solid; }
+.adm-badge.b-active{ color:#22c55e; border-color:#22c55e; } .adm-badge.b-unused{ color:var(--yellow); border-color:var(--yellow); }
+.adm-badge.b-revoked,.adm-badge.b-expired{ color:#ef4444; border-color:#ef4444; }
+.adm-slot{ display:inline-flex; gap:6px; align-items:center; font-size:10px; border:1px solid var(--glass-border); border-radius:10px; padding:3px 8px; margin:6px 6px 0 0; }
+.adm-dot{ width:8px; height:8px; border-radius:50%; background:#555; } .adm-dot.on{ background:#22c55e; box-shadow:0 0 6px #22c55e; }
+.adm-acts{ display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.adm-pre{ white-space:pre-wrap; background:#080b10; border:1px solid var(--glass-border); border-radius:14px; padding:14px; font-size:13px; margin:10px 0; user-select:all; }

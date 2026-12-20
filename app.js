@@ -35,6 +35,8 @@ function wireLogos() {
 wireLogos();
 
 // ---------------- helpers ----------------
+let adminToken = sessionStorage.getItem('seriesx_admin') || '';   // admin session lives only until the app is closed
+
 // A random secret created once on this phone. The licence is tied to it, so the key cannot be used on another device.
 function deviceSecret() {
   let d = localStorage.getItem(STORAGE.device);
@@ -49,7 +51,8 @@ function deviceSecret() {
 function api(path, opts = {}) {
   if (!state.backendUrl) throw new Error('Set your backend URL in Settings first');
   const headers = { ...(opts.headers || {}) };
-  if (state.token) { headers['Authorization'] = `Bearer ${state.token}`; headers['x-device'] = deviceSecret(); }
+  if (opts.adminToken) headers['Authorization'] = `Bearer ${opts.adminToken}`;
+  else if (state.token) { headers['Authorization'] = `Bearer ${state.token}`; headers['x-device'] = deviceSecret(); }
   if (!(opts.body instanceof FormData) && opts.body) headers['Content-Type'] = 'application/json';
   return fetch(state.backendUrl.replace(/\/$/, '') + path, { ...opts, headers })
     .then(async (r) => {
@@ -76,7 +79,7 @@ function fmtTime(ts) {
 
 // ---------------- view navigation ----------------
 function showView(name) {
-  if (!state.token && name !== 'login') name = 'login';   // nothing is reachable without an activated licence or owner login
+  if (!state.token && !(name === 'admin' && adminToken) && name !== 'login') name = 'login';   // nothing is reachable without an activated licence or owner login
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById(`view-${name}`).classList.add('active');
   closeDrawer();
@@ -106,51 +109,7 @@ drawerOverlay.addEventListener('click', closeDrawer);
 document.getElementById('close-menu')?.addEventListener('click', closeDrawer);
 document.getElementById('drawer-logout').addEventListener('click', logout);
 
-// ---------------- auth ----------------
-const authModeLabel = document.getElementById('auth-mode-label');
-const authSubmit = document.getElementById('auth-submit');
-const authToggle = document.getElementById('auth-toggle');
-const authError = document.getElementById('auth-error');
-
-authToggle.addEventListener('click', () => {
-  state.authMode = state.authMode === 'login' ? 'register' : 'login';
-  authModeLabel.textContent = state.authMode === 'login' ? 'Sign In' : 'Create Account';
-  authSubmit.textContent = state.authMode === 'login' ? 'SIGN IN' : 'REGISTER';
-  authToggle.textContent = state.authMode === 'login' ? 'Need an account? Register' : 'Have an account? Sign in';
-});
-
-authSubmit.addEventListener('click', async () => {
-  authError.textContent = '';
-  const email = document.getElementById('auth-email').value.trim();
-  const password = document.getElementById('auth-password').value;
-  if (!state.backendUrl) {
-    // allow first-time setup: prompt inline before any account exists
-    const url = prompt('Enter your backend URL first (from Settings, e.g. https://your-backend.onrender.com):');
-    if (!url) return;
-    state.backendUrl = url;
-    localStorage.setItem(STORAGE.backendUrl, url);
-  }
-  try {
-    const data = await api(`/api/auth/${state.authMode}`, { method: 'POST', body: JSON.stringify({ email, password }) });
-    state.token = data.token;
-    state.email = email;
-    localStorage.setItem(STORAGE.token, data.token);
-    localStorage.setItem(STORAGE.email, email);
-    refreshAccountCard();
-    showView('dashboard');
-    startPolling();
-  } catch (e) {
-    authError.textContent = e.message;
-  }
-});
-
 // ---------------- licence activation ----------------
-function showAuthCard(which) {
-  document.getElementById('lic-card').classList.toggle('hidden', which !== 'license');
-  document.getElementById('owner-card').classList.toggle('hidden', which !== 'owner');
-}
-document.getElementById('lic-owner-link').addEventListener('click', () => showAuthCard('owner'));
-document.getElementById('owner-lic-link').addEventListener('click', () => showAuthCard('license'));
 
 document.getElementById('lic-submit').addEventListener('click', async () => {
   const err = document.getElementById('lic-error');
@@ -177,7 +136,6 @@ document.getElementById('lic-submit').addEventListener('click', async () => {
 
 function forceSignOut(message) {
   logout();
-  showAuthCard('license');
   document.getElementById('lic-error').textContent = message || 'Please activate again.';
 }
 
@@ -1231,4 +1189,110 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
   }
   if (conn.length === 1) return runExecute([conn[0].slot]);
   pickAccounts({ title: 'CHOOSE ACCOUNTS TO EXECUTE THIS SIGNAL', confirm: 'CONFIRM EXECUTION', allLabel: 'ALL CONNECTED ACCOUNTS' }, runExecute);
+});
+
+
+// ======================================================================
+// Admin area (password only): licences, monitoring, kill switch
+// ======================================================================
+async function adminApi(path, method = 'GET', body) {
+  return api('/api/admin' + path, { method, body: body ? JSON.stringify(body) : undefined, adminToken });
+}
+function openAdminLogin() {
+  if (!state.backendUrl) {
+    const url = prompt('Enter the server address:');
+    if (!url) return;
+    state.backendUrl = url.trim(); localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
+  }
+  openModal({
+    title: 'ADMIN',
+    body: '<div class="field"><label>Password</label><input id="adm-pw" type="password" autocomplete="off" placeholder="Admin password"></div><p class="err" id="adm-pw-err"></p>',
+    buttons: [{ label: 'CANCEL' }, { label: 'OPEN', primary: true, keepOpen: true, onClick: async () => {
+      const pw = document.getElementById('adm-pw').value;
+      try {
+        const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: pw }) });
+        adminToken = d.token; sessionStorage.setItem('seriesx_admin', adminToken);
+        closeModal(); showView('admin'); loadAdmin();
+      } catch (e) { document.getElementById('adm-pw-err').textContent = e.message; }
+    } }]
+  });
+}
+document.getElementById('lic-admin-link').addEventListener('click', openAdminLogin);
+document.getElementById('settings-admin-link').addEventListener('click', openAdminLogin);
+document.getElementById('admin-back').addEventListener('click', () => {
+  adminToken = ''; sessionStorage.removeItem('seriesx_admin'); clearInterval(adminTimer);
+  showView(state.token ? 'settings' : 'login');
+});
+
+let adminTimer = null;
+const admWhen = t => t ? new Date(t).toLocaleString() : '—';
+const admAgo = t => { if (!t) return 'never'; const s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + 's ago' : s < 5400 ? Math.round(s / 60) + 'm ago' : s < 129600 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
+const clientMsg = (id, key) => `SERIES X ULTRA\nClient ID: ${id}\nLicence key: ${key}\n\nOpen the app, enter both and press ACTIVATE. The key works on ONE phone only.`;
+
+function showKey(title, id, key) {
+  const text = clientMsg(id, key);
+  openModal({ title, body: `<p class="footer-note" style="text-align:left">Shown only once. Copy it now and send it to the client.</p><pre class="adm-pre">${esc(text)}</pre>`,
+    buttons: [{ label: 'COPY', primary: true, keepOpen: true, onClick: () => navigator.clipboard?.writeText(text) }, { label: 'CLOSE' }] });
+}
+
+async function loadAdmin() {
+  if (!adminToken) return;
+  clearInterval(adminTimer); adminTimer = setInterval(() => { if (document.getElementById('view-admin').classList.contains('active')) loadAdmin(); }, 10000);
+  try {
+    const [o, l] = await Promise.all([adminApi('/overview'), adminApi('/licenses')]);
+    document.getElementById('adm-stats').innerHTML = [
+      ['LICENCES', o.total], ['ACTIVE', o.licenses.active], ['UNUSED', o.licenses.unused], ['REVOKED/EXPIRED', o.licenses.revoked + o.licenses.expired],
+      ['ACCOUNTS', o.accountsConnected], ['EAs ONLINE', o.eaOnline], ['RUNNING', o.running], ['QUEUED', o.pendingCommands]
+    ].map(([k, v]) => `<div class="adm-stat"><b>${v}</b><span>${k}</span></div>`).join('');
+    document.getElementById('adm-srv').textContent = `Server up ${Math.round(o.uptimeSec / 360) / 10} h`;
+    document.getElementById('adm-list').innerHTML = l.licenses.length ? l.licenses.map(admLic).join('') : '<p class="footer-note">No licences yet. Create the first one above.</p>';
+  } catch (e) {
+    if (/Admin session|Wrong password|expired/i.test(e.message)) { adminToken = ''; sessionStorage.removeItem('seriesx_admin'); showView(state.token ? 'settings' : 'login'); }
+    else document.getElementById('adm-list').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+  }
+}
+
+function admLic(x) {
+  const slots = x.slots.map(s => `<span class="adm-slot"><i class="adm-dot ${s.eaOnline ? 'on' : ''}"></i>ACC ${s.slot} · ${esc(s.broker || '—')} ${esc(s.account || '')} ${s.type ? esc(s.type.toUpperCase()) : ''} · ${s.running ? 'RUNNING' : 'stopped'} · EA ${s.eaOnline ? 'online' : admAgo(s.lastSeen)}</span>`).join('');
+  return `<div class="adm-lic" data-id="${esc(x.id)}">
+    <div class="adm-head"><div><b>${esc(x.name || '(no name)')}</b><br><span class="mono adm-dim">${esc(x.clientId)}</span></div><span class="adm-badge b-${x.status}">${x.status.toUpperCase()}</span></div>
+    <div class="adm-dim">Activated ${admWhen(x.activatedAt)} · Last seen ${admAgo(x.lastSeen)} · Expires ${x.expiresAt ? admWhen(x.expiresAt) : 'never'}</div>
+    <div>${slots || '<span class="adm-dim">No MT5 accounts yet</span>'}</div>
+    <div class="adm-acts">
+      ${x.status === 'revoked' ? '<button class="mini" data-a="restore">RESTORE</button>' : '<button class="mini danger" data-a="revoke">REVOKE</button>'}
+      <button class="mini" data-a="reset-device">NEW PHONE</button>
+      <button class="mini" data-a="new-key">NEW KEY</button>
+      <button class="mini" data-a="extend">+ DAYS</button>
+      ${x.running ? '<button class="mini danger" data-a="kill">STOP ITS EAs</button>' : ''}
+      ${x.status === 'unused' && !x.activatedAt ? '<button class="mini" data-a="delete">DELETE</button>' : ''}
+    </div></div>`;
+}
+
+document.getElementById('adm-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-a]'); if (!b) return;
+  const id = b.closest('.adm-lic').dataset.id, act = b.dataset.a;
+  try {
+    if (act === 'revoke') { if (!confirm('Revoke this licence? The client is locked out at once and its EAs stop taking new trades.')) return; await adminApi(`/licenses/${id}/revoke`, 'POST'); }
+    else if (act === 'restore') await adminApi(`/licenses/${id}/restore`, 'POST');
+    else if (act === 'reset-device') { if (!confirm('Let this client activate on a NEW phone? The old phone stops working.')) return; await adminApi(`/licenses/${id}/reset-device`, 'POST'); }
+    else if (act === 'new-key') { if (!confirm('Make a new key? The old key stops working.')) return; const d = await adminApi(`/licenses/${id}/new-key`, 'POST'); showKey('NEW KEY', d.clientId, d.key); }
+    else if (act === 'extend') { const d = prompt('Add how many days?', '30'); if (!d) return; await adminApi(`/licenses/${id}/extend`, 'POST', { days: Number(d) }); }
+    else if (act === 'kill') { if (!confirm('Stop all EAs of this client? Open trades are not closed.')) return; const d = await adminApi('/kill', 'POST', { licenseId: id }); alert(`Stopped ${d.stopped} account(s).`); }
+    else if (act === 'delete') { if (!confirm('Delete this unused licence?')) return; await adminApi(`/licenses/${id}`, 'DELETE'); }
+    loadAdmin();
+  } catch (err) { alert(err.message); }
+});
+
+document.getElementById('adm-create').addEventListener('click', async () => {
+  const err = document.getElementById('adm-create-err'); err.textContent = '';
+  try {
+    const d = await adminApi('/licenses', 'POST', { clientName: document.getElementById('adm-name').value, clientId: document.getElementById('adm-id').value, days: document.getElementById('adm-days').value });
+    showKey('LICENCE CREATED', d.clientId, d.key);
+    ['adm-name', 'adm-id', 'adm-days'].forEach(i => document.getElementById(i).value = '');
+    loadAdmin();
+  } catch (e) { err.textContent = e.message; }
+});
+document.getElementById('adm-kill-all').addEventListener('click', async () => {
+  if (!confirm('STOP every EA for every client? Open trades are not closed.')) return;
+  try { const d = await adminApi('/kill', 'POST', {}); alert(`Stopped ${d.stopped} account(s).`); loadAdmin(); } catch (e) { alert(e.message); }
 });

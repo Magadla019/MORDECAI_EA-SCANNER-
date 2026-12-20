@@ -14,8 +14,6 @@ import controlRoutes from './routes/control.js';
 import eaRoutes from './routes/ea.js';
 import licenseRoutes from './routes/license.js';
 import adminRoutes from './routes/admin.js';
-import path from 'path';
-import { fileURLToPath } from 'url';
 
 dotenv.config();
 
@@ -52,8 +50,6 @@ app.use('/api/control', controlRoutes);
 app.use('/api/ea', eaRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/admin', adminRoutes);
-const __dir = path.dirname(fileURLToPath(import.meta.url));
-app.get('/admin', (req, res) => res.sendFile(path.join(__dir, 'admin', 'admin.html')));
 
 // This backend never places, closes or modifies a trade itself. It queues instructions that the user's OWN EA,
 // running in the user's own MT5 terminal, picks up (/api/ea/poll), validates, and executes. Execution is only
