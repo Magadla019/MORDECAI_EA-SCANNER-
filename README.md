@@ -158,12 +158,13 @@ Still worth doing before trusting this with a live account:
 
 ---
 
-## Licences and the admin website
+## Licences and the Admin area (inside the app)
 
-* Open `https://YOUR-BACKEND/admin` and sign in with `ADMIN_PASSWORD` (set it on the server, 10+ characters).
-* **Generate key** → you get a Client ID + key to send to the client. The key is shown **once**; only a scrambled copy is stored.
-* The client opens the app → **Activate** → enters ID + key. The first phone that activates is locked in: the same key on another phone is refused.
-* **New phone** (reset device) lets the client move to a new phone. **New key** replaces a leaked key. **Revoke** locks the client out at once and stops their EAs. **+ Days** extends an expiry.
-* Overview shows licences, connected accounts, EAs online and running, and each client's five accounts. **Stop all EAs** is a kill switch (open trades are never closed).
-* Edit `frontend/config.js` and put your backend address in `SERIESX_BACKEND_URL` before sharing the app, so clients never type it.
-* The owner can still use **Owner login** (email + password) on the activation screen.
+* There is no separate admin website. In the app, tap **Admin** (on the activation screen, or at the bottom of Settings) and enter the password you set as `ADMIN_PASSWORD` in the server's `.env` file. The password is checked on the server only; it is never stored in the app.
+* **Generate key** gives a Client ID + key to send to the client. The key is shown **once**; only a scrambled copy is stored.
+* The client opens the app, enters ID + key, and presses **Activate**. The first phone to do so is locked in; another phone is refused.
+* **New phone** lets a client move to a new phone. **New key** replaces a leaked key. **Revoke** locks the client out at once and stops their EAs. **+ Days** extends an expiry. **Stop all EAs** is a kill switch (open trades are never closed).
+* To use the app yourself, create a licence for yourself and activate it on your phone.
+* Never change `JWT_SECRET` after creating licences: it is also used to check licence keys.
+* Back up `seriesx.db` regularly. It holds your licences and every client's settings.
+* Put your server address in `frontend/config.js` (`SERIESX_BACKEND_URL`) before sharing the app.
