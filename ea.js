@@ -22,6 +22,12 @@ router.post('/poll', (req, res) => {
     return res.status(409).json({ error: 'ACCOUNT_MISMATCH: this token belongs to a different MT5 account.' });
   }
   const firstPairing = !conn.account_number;
+  if (firstPairing && b.account) {
+    // The same MT5 account must never sit in two slots.
+    const dup = db.prepare(`SELECT slot FROM mt5_connections WHERE user_id=? AND account_number=? AND server=? AND slot IS NOT NULL AND id<>? AND status<>'disconnected'`)
+      .get(conn.user_id, Number(b.account), b.server, conn.id);
+    if (dup) return res.status(409).json({ error: `ACCOUNT_ALREADY_IN_SLOT_${dup.slot}: this MT5 account is already connected in another card.` });
+  }
   const type = b.account_type === 'demo' ? 'demo' : b.account_type === 'live' ? 'live' : null;
   db.prepare(`UPDATE mt5_connections SET ea_last_seen=?, last_sync_at=?, currency=COALESCE(?, currency), leverage=COALESCE(?, leverage),
               account_type=COALESCE(?, account_type), type_verified=CASE WHEN ? IS NOT NULL THEN 1 ELSE type_verified END WHERE id=?`)

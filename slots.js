@@ -1,9 +1,15 @@
+import crypto from 'crypto';
 import { nanoid } from 'nanoid';
 import db from '../db.js';
 import { fetchAccountSnapshot, detectAccountType } from '../metaapi.js';
 
 export const SLOTS = [1, 2, 3, 4, 5];
 export const validSlot = n => SLOTS.includes(Number(n));
+
+// The EA token for a slot is derived from the user + slot, so it stays the same if the database is ever rebuilt.
+export function slotToken(userId, slot) {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET).update(`ea-token:${userId}:${slot}`).digest('hex').slice(0, 32);
+}
 
 export function connBySlot(userId, slot) {
   return db.prepare('SELECT * FROM mt5_connections WHERE user_id=? AND slot=?').get(userId, Number(slot));
@@ -15,7 +21,7 @@ export function ensureSlot(userId, slot) {
   if (c) return c;
   db.prepare(`INSERT INTO mt5_connections (id, user_id, device_token, slot, status, link_method, created_at)
               VALUES (?,?,?,?, 'disconnected', 'login', ?)`)
-    .run(nanoid(), userId, nanoid(24), Number(slot), Date.now());
+    .run(nanoid(), userId, slotToken(userId, slot), Number(slot), Date.now());
   return connBySlot(userId, slot);
 }
 

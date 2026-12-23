@@ -168,3 +168,12 @@ Still worth doing before trusting this with a live account:
 * Never change `JWT_SECRET` after creating licences: it is also used to check licence keys.
 * Back up `seriesx.db` regularly. It holds your licences and every client's settings.
 * Put your server address in `frontend/config.js` (`SERIESX_BACKEND_URL`) before sharing the app.
+
+
+---
+
+## Hosting on Render (free plan for testing)
+
+* The backend folder goes in a **private** GitHub repository. Render builds it with `npm install` and starts it with `npm start`.
+* Free plan: the server sleeps after 15 minutes without visits, and its database can reset on a restart. The EA visits the server every 5 seconds, which keeps it awake. Licence tokens are stable, and `SEED_LICENSE_ID` / `SEED_LICENSE_KEY` recreate one owner licence automatically after a reset.
+* Paid plan: add a Render disk (mount `/var/data`) and set `DB_PATH=/var/data/seriesx.db` so data is kept.

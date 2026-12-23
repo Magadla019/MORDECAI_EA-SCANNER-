@@ -1,3 +1,4 @@
+# Optional Blueprint. The guide uses the Render website screens instead, but this works too.
 services:
   - type: web
     name: seriesx-backend
@@ -5,26 +6,25 @@ services:
     rootDir: backend
     buildCommand: npm install
     startCommand: npm start
-    plan: starter            # persistent disks need a paid plan; free plan wipes the database on every redeploy
+    plan: free               # for testing. Free plan has no disk: the database resets when the service restarts.
     healthCheckPath: /api/health
-    disk:
-      name: seriesx-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
-      - key: DB_PATH
-        value: /var/data/seriesx.db
+      - key: NODE_VERSION
+        value: "22"
       - key: JWT_SECRET
-        generateValue: true
+        sync: false
       - key: CREDENTIAL_ENCRYPTION_KEY
-        sync: false          # paste a 64-char hex key (openssl rand -hex 32)
-      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ADMIN_PASSWORD
         sync: false
       - key: METAAPI_TOKEN
         sync: false
       - key: ALLOWED_ORIGINS
-        sync: false          # e.g. https://YOUR_USERNAME.github.io
-      - key: ADMIN_PASSWORD
-        sync: false          # 10+ characters, for the /admin website
+        sync: false
+      - key: SEED_LICENSE_ID
+        sync: false
+      - key: SEED_LICENSE_KEY
+        sync: false
       - key: REGISTRATION_ENABLED
-        value: "true"        # set false again after you create your account
+        value: "false"
+# Paid plan later: set plan to starter, add a disk (mountPath /var/data) and DB_PATH=/var/data/seriesx.db

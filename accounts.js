@@ -69,7 +69,8 @@ router.post('/:slot/connect', async (req, res) => {
     res.json({ ok: true, slot: slotView(connBySlot(req.userId, slot), slot) });
   } catch (err) {
     let msg = err.message || 'Connection failed';
-    if (/auth|password|invalid account/i.test(msg)) msg = 'Login failed: check the account number, password and server name.';
+    if (/METAAPI_TOKEN/i.test(msg)) msg = 'Password login is not switched on for this server. Use CONNECT WITH EA instead.';
+    else if (/auth|password|invalid account/i.test(msg)) msg = 'Login failed: check the account number, password and server name.';
     else if (/server/i.test(msg) && /not found|unknown/i.test(msg)) msg = 'Server not found: check the exact server name in your MT5 terminal.';
     db.prepare(`UPDATE mt5_connections SET status='error', last_error=? WHERE id=?`).run(msg, conn.id);
     res.status(502).json({ ok: false, error: msg });
@@ -82,6 +83,12 @@ router.post('/:slot/disconnect', (req, res) => {
   const conn = validSlot(slot) && connBySlot(req.userId, slot);
   if (!conn) return res.status(404).json({ error: 'Nothing to disconnect' });
   db.prepare(`UPDATE mt5_connections SET status='disconnected', running=0, encrypted_password=NULL, encrypted_iv=NULL, encrypted_authtag=NULL WHERE id=?`).run(conn.id);
+  if (conn.link_method === 'ea') {
+    // An EA-paired slot is defined by the terminal. Free it fully so any account can be paired to it again.
+    db.prepare('UPDATE mt5_connections SET account_number=NULL, broker=NULL, server=NULL, type_verified=0 WHERE id=?').run(conn.id);
+    db.prepare('DELETE FROM account_settings WHERE connection_id=?').run(conn.id);
+    db.prepare('DELETE FROM account_symbols WHERE connection_id=?').run(conn.id);
+  }
   res.json({ ok: true });
 });
 

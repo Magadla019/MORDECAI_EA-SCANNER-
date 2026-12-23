@@ -505,7 +505,7 @@ async function refreshMt5View(refresh = true) {
       c.classList.toggle('flipped');
     } else {                                  // not connected: flip, then open its own login screen
       c.classList.add('flip-go');
-      setTimeout(() => openLogin(slot, false), 380);
+      setTimeout(() => openConnectChoice(slot), 380);
     }
   });
 
@@ -530,6 +530,45 @@ async function refreshMt5View(refresh = true) {
     }
   });
 })();
+
+// ---------------- Connect an account: with the EA (no password) or with a password ----------------
+function openConnectChoice(slot) {
+  openModal({
+    title: `ACCOUNT ${pad2(slot)}`,
+    body: `<p class="footer-note" style="text-align:left">How do you want to connect this MT5 account?</p>
+           <div class="pick-row pick-all"><span class="pick-main"><b>CONNECT WITH EA</b><small>Recommended. No password needed. You paste a code into your EA and the account appears here by itself.</small></span></div>
+           <div class="pick-row"><span class="pick-main"><b>PASSWORD LOGIN</b><small>Uses your MT5 trading password through a cloud service. Not available on every server.</small></span></div>`,
+    buttons: [{ label: 'CANCEL' }, { label: 'PASSWORD', onClick: () => openLogin(slot, false) }, { label: 'WITH EA', primary: true, onClick: () => startEaPairing(slot) }]
+  });
+}
+async function startEaPairing(slot) {
+  try {
+    const t = await api(`/api/accounts/${slot}/token`);
+    openModal({
+      title: `CONNECT ACCOUNT ${pad2(slot)} WITH EA`,
+      body: `<p class="footer-note" style="text-align:left">1. Press COPY.<br>2. In MetaTrader open the EA settings (Inputs) and paste it into <b>SX_Token</b>.<br>3. This card turns <b>Connected</b> by itself within about 10 seconds.</p>
+             <div class="field"><input readonly class="mono" value="${esc(t.token)}" onclick="this.select()"></div>
+             <p id="ea-wait" class="footer-note" style="text-align:center">Waiting for your EA…</p>`,
+      buttons: [{ label: 'COPY', primary: true, keepOpen: true, onClick: () => navigator.clipboard?.writeText(t.token) }, { label: 'CLOSE' }]
+    });
+    waitForEa(slot);
+  } catch (e) { alert(e.message); }
+}
+async function waitForEa(slot) {
+  const until = Date.now() + 180000;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, 4000));
+    try { await loadAccounts(false); } catch { continue; }
+    const s = accounts.slots.find(x => x.slot === slot);
+    if (s?.connected) {
+      const el = document.getElementById('ea-wait');
+      if (el) el.innerHTML = '<b style="color:#22c55e">Connected!</b>';
+      flipState[slot] = true;
+      if (!holdActive && document.getElementById('view-mt5').classList.contains('active')) renderCC();
+      return;
+    }
+  }
+}
 
 // ---------------- Account login screen (one slot at a time) ----------------
 let loginSlot = 1, loginEdit = false;
@@ -1218,6 +1257,11 @@ function openAdminLogin() {
   });
 }
 document.getElementById('lic-admin-link').addEventListener('click', openAdminLogin);
+document.getElementById('lic-server-link').addEventListener('click', () => {
+  const url = prompt('Enter the server address:', state.backendUrl || '');
+  if (url === null) return;
+  state.backendUrl = url.trim(); localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
+});
 document.getElementById('settings-admin-link').addEventListener('click', openAdminLogin);
 document.getElementById('admin-back').addEventListener('click', () => {
   adminToken = ''; sessionStorage.removeItem('seriesx_admin'); clearInterval(adminTimer);

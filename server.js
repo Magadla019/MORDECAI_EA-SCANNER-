@@ -14,6 +14,7 @@ import controlRoutes from './routes/control.js';
 import eaRoutes from './routes/ea.js';
 import licenseRoutes from './routes/license.js';
 import adminRoutes from './routes/admin.js';
+import { seedOwnerLicense } from './lib/seed.js';
 
 dotenv.config();
 
@@ -23,6 +24,7 @@ if (!process.env.JWT_SECRET) {
 }
 
 const app = express();
+app.set('trust proxy', 1);   // behind Render's proxy: correct client IPs for rate limiting
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 
 app.use(cors({
@@ -61,4 +63,5 @@ app.use((err, req, res, next) => {
 });
 
 const port = process.env.PORT || 8080;
+seedOwnerLicense();
 app.listen(port, () => console.log(`SERIES X ULTRA backend running on port ${port}`));

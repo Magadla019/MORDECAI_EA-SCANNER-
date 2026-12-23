@@ -45,6 +45,9 @@ market scanner. You are shown one chart screenshot and the user's trade paramete
 }`;
 
 router.post('/screenshot', requireAuth, upload.single('screenshot'), async (req, res) => {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    return res.status(503).json({ error: 'The chart scanner is switched off on this server (no Anthropic key was set). Everything else works normally.' });
+  }
   if (!req.file) return res.status(400).json({ error: 'No screenshot uploaded' });
 
   const { symbol, timeframe, balance, lotSize, positions, riskPercent, targetPips } = req.body;
