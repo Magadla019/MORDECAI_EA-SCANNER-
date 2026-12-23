@@ -82,6 +82,8 @@ export async function fetchAccountSnapshot(metaapiAccountId) {
     margin: info.margin,
     freeMargin: info.freeMargin,
     marginLevel: info.marginLevel,
+    leverage: info.leverage,
+    tradeMode: info.tradeMode || null,   // present on some MetaApi versions: ACCOUNT_TRADE_MODE_DEMO / _REAL / _CONTEST
     positions: (positions || []).map(p => ({
       ticket: p.id, symbol: p.symbol, type: p.type === 'POSITION_TYPE_BUY' ? 'buy' : 'sell',
       volume: p.volume, price_open: p.openPrice, sl: p.stopLoss, tp: p.takeProfit,
@@ -110,4 +112,27 @@ export async function fetchClosedHistory(metaapiAccountId, sinceMs) {
       profit: d.profit, commission: d.commission, swap: d.swap,
       time: Math.floor(new Date(d.time).getTime() / 1000)
     }));
+}
+
+
+// Account type from MT5's own trade-mode flag when MetaApi returns it. Returns null when it cannot be verified
+// (the EA, which reads ACCOUNT_TRADE_MODE directly from the terminal, will verify it later).
+export function detectAccountType(tradeMode) {
+  const m = String(tradeMode || '').toUpperCase();
+  if (m.includes('DEMO')) return 'demo';
+  if (m.includes('REAL')) return 'live';
+  if (m.includes('CONTEST')) return 'demo';
+  return null;
+}
+
+// Symbols exactly as this broker names them.
+export async function fetchSymbols(metaapiAccountId) {
+  const MetaApi = await loadSdk();
+  const api = new MetaApi(requireToken());
+  const account = await api.metatraderAccountApi.getAccount(metaapiAccountId);
+  const connection = account.getRPCConnection();
+  await connection.connect();
+  await connection.waitSynchronized();
+  const names = await connection.getSymbols();
+  return (names || []).map(n => ({ name: String(n) }));
 }
