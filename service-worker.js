@@ -1,4 +1,4 @@
-const CACHE = 'seriesx-shell-v13';
+const CACHE = 'seriesx-shell-v14';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './logo-data.js', './config.js', './manifest.json',
                './icon-192.png', './icon-512.png', './maskable-192.png', './maskable-512.png'];
 

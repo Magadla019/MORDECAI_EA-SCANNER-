@@ -37,7 +37,6 @@
       <p id="lic-error" class="footer-note" style="color:#ef4444;"></p>
       <p class="footer-note">Your key is tied to this phone the first time you activate. It cannot be used on any other device.</p>
       <button id="lic-admin-link" class="btn-secondary btn-block" style="margin-top:6px;">Admin</button>
-      <button id="lic-server-link" class="btn-secondary btn-block" style="margin-top:6px;">Server address</button>
     </div>
     <p class="footer-note">Need a licence? Contact your provider.</p>
   </section>
@@ -311,6 +310,7 @@
       <button data-pg="clients">👥 Clients &amp; Renewals</button>
       <button data-pg="accounts">📈 Connected Accounts</button>
       <button data-pg="aff">💸 Affiliate &amp; Payouts</button>
+      <button data-pg="server">🌐 Server address</button>
       <button data-pg="exit">⎋ Exit admin</button>
     </nav>
 
@@ -357,6 +357,17 @@
 
     <div class="adm-page hidden" id="adm-pg-accounts">
       <div class="card glow-card"><h3>CONNECTED ACCOUNTS</h3><div id="adm-acc-list"><p class="footer-note">Loading…</p></div></div>
+    </div>
+
+    <div class="adm-page hidden" id="adm-pg-server">
+      <div class="card glow-card">
+        <h3>SERVER ADDRESS</h3>
+        <p class="footer-note" style="text-align:left;">Clients never see this. Their app reads the address from the app file (config.js). The box below changes it <b>on this device only</b>, for example while you test a new server.</p>
+        <div class="field"><label>Address used on this device</label><input id="adm-server" type="text" autocapitalize="off" autocomplete="off" placeholder="https://your-server.onrender.com"></div>
+        <div class="row2"><button class="btn btn-start" id="adm-server-save">SAVE</button><button class="btn btn-secondary" id="adm-server-test">TEST</button></div>
+        <button class="btn btn-secondary btn-block" id="adm-server-reset" style="margin-top:10px;">USE THE APP FILE ADDRESS</button>
+        <p class="footer-note" id="adm-server-msg"></p>
+      </div>
     </div>
 
     <div class="adm-page hidden" id="adm-pg-aff">

@@ -16,7 +16,7 @@ const STORAGE = {
 const state = {
   token: localStorage.getItem(STORAGE.token) || null,
   email: localStorage.getItem(STORAGE.email) || '',
-  backendUrl: localStorage.getItem(STORAGE.backendUrl) || window.SERIESX_BACKEND_URL || '',
+  backendUrl: localStorage.getItem('seriesx_backend_override') || window.SERIESX_BACKEND_URL || localStorage.getItem(STORAGE.backendUrl) || '',
   running: localStorage.getItem(STORAGE.running) === 'true',
   authMode: 'login',
   pollTimer: null
@@ -49,7 +49,7 @@ function deviceSecret() {
 }
 
 function api(path, opts = {}) {
-  if (!state.backendUrl) throw new Error('Set your backend URL in Settings first');
+  if (!state.backendUrl) throw new Error('This app is not set up yet. Please contact your provider.');
   const headers = { ...(opts.headers || {}) };
   if (opts.adminToken) headers['Authorization'] = `Bearer ${opts.adminToken}`;
   else if (state.token) { headers['Authorization'] = `Bearer ${state.token}`; headers['x-device'] = deviceSecret(); }
@@ -119,12 +119,7 @@ document.getElementById('lic-submit').addEventListener('click', async () => {
   const clientId = document.getElementById('lic-id').value.trim();
   const key = document.getElementById('lic-key').value.trim();
   if (!clientId || !key) { err.textContent = 'Enter your Client ID and licence key.'; return; }
-  if (!state.backendUrl) {
-    const url = prompt('Enter the server address your provider gave you:');
-    if (!url) return;
-    state.backendUrl = url.trim();
-    localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
-  }
+  if (!state.backendUrl) { err.textContent = 'This app is not set up yet. Please contact your provider.'; return; }
   const btn = document.getElementById('lic-submit'); btn.disabled = true;
   try {
     const ref = (document.getElementById('lic-ref').value || '').trim();
@@ -1355,11 +1350,7 @@ async function adminApi(path, method = 'GET', body) {
 }
 
 function openAdminLogin() {
-  if (!state.backendUrl) {
-    const url = prompt('Enter the server address:');
-    if (!url) return;
-    state.backendUrl = url.trim(); localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
-  }
+  if (!state.backendUrl) { alert('This app has no server address yet. Put it in config.js (see the guide).'); return; }
   openModal({
     title: 'ADMIN',
     body: '<div class="field"><label>Password</label><input id="adm-pw" type="password" autocomplete="off" placeholder="Admin password"></div><p class="err" id="adm-pw-err"></p>',
@@ -1375,14 +1366,9 @@ function openAdminLogin() {
 }
 document.getElementById('lic-admin-link').addEventListener('click', openAdminLogin);
 document.getElementById('settings-admin-link').addEventListener('click', openAdminLogin);
-document.getElementById('lic-server-link').addEventListener('click', () => {
-  const url = prompt('Enter the server address:', state.backendUrl || '');
-  if (url === null) return;
-  state.backendUrl = url.trim(); localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
-});
 
 let admPage = 'dash', admFilter = 'all', adminTimer = null, admGenPick = ADM_TILES[2];
-const ADM_TITLES = { dash: 'Dashboard', gen: 'Generate Key', clients: 'Clients & Renewals', accounts: 'Connected Accounts', aff: 'Affiliate & Payouts' };
+const ADM_TITLES = { dash: 'Dashboard', gen: 'Generate Key', clients: 'Clients & Renewals', accounts: 'Connected Accounts', aff: 'Affiliate & Payouts', server: 'Server address' };
 
 function exitAdmin() {
   adminToken = ''; sessionStorage.removeItem('seriesx_admin'); clearInterval(adminTimer); adminTimer = null; admCloseMenu();
@@ -1405,10 +1391,11 @@ function admGo(page, filter) {
   document.getElementById('adm-pg-' + page).classList.remove('hidden');
   document.getElementById('adm-title').textContent = ADM_TITLES[page];
   admCloseMenu(); window.scrollTo(0, 0);
+  if (page === 'server') { document.getElementById('adm-server').value = state.backendUrl || ''; document.getElementById('adm-server-msg').textContent = ''; }
   if (page === 'gen') admTiles(document.getElementById('adm-tiles-gen'), () => admGenPick, p => { admGenPick = p; });
   clearInterval(adminTimer);
   loadAdmin();
-  if (page !== 'gen') adminTimer = setInterval(() => { if (document.getElementById('view-admin').classList.contains('active')) loadAdmin(); }, 10000);
+  if (page !== 'gen' && page !== 'server') adminTimer = setInterval(() => { if (document.getElementById('view-admin').classList.contains('active')) loadAdmin(); }, 10000);
 }
 document.getElementById('adm-pg-dash').addEventListener('click', e => {
   const b = e.target.closest('[data-go]'); if (!b) return;
@@ -1634,3 +1621,21 @@ function withdrawDialog() {
   });
 }
 
+
+document.getElementById('adm-server-save').addEventListener('click', () => {
+  const v = document.getElementById('adm-server').value.trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/.+/i.test(v)) { document.getElementById('adm-server-msg').textContent = 'The address must start with https://'; return; }
+  localStorage.setItem('seriesx_backend_override', v); state.backendUrl = v;
+  document.getElementById('adm-server-msg').textContent = 'Saved on this device.'; toast('Saved ✓');
+});
+document.getElementById('adm-server-test').addEventListener('click', async () => {
+  const v = (document.getElementById('adm-server').value || '').trim().replace(/\/+$/, ''); const m = document.getElementById('adm-server-msg');
+  m.textContent = 'Testing… (a sleeping server can take a minute)';
+  try { const r = await fetch(v + '/api/health'); const d = await r.json(); m.textContent = d.ok ? 'The server answered: OK ✓' : 'The server answered, but not as expected.'; }
+  catch { m.textContent = 'Could not reach that address.'; }
+});
+document.getElementById('adm-server-reset').addEventListener('click', () => {
+  localStorage.removeItem('seriesx_backend_override');
+  state.backendUrl = window.SERIESX_BACKEND_URL || localStorage.getItem(STORAGE.backendUrl) || '';
+  document.getElementById('adm-server').value = state.backendUrl; document.getElementById('adm-server-msg').textContent = 'Now using the address from the app file.';
+});
