@@ -3,18 +3,20 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import rateLimit from 'express-rate-limit';
 
-import authRoutes from './routes/auth.js';
-import syncRoutes from './routes/sync.js';
-import analyzeRoutes from './routes/analyze.js';
-import signalsRoutes from './routes/signals.js';
-import performanceRoutes from './routes/performance.js';
-import mt5linkRoutes from './routes/mt5link.js';
-import accountsRoutes from './routes/accounts.js';
-import controlRoutes from './routes/control.js';
-import eaRoutes from './routes/ea.js';
-import licenseRoutes from './routes/license.js';
-import adminRoutes from './routes/admin.js';
-import { seedOwnerLicense } from './lib/seed.js';
+import authRoutes from './route-auth.js';
+import syncRoutes from './route-sync.js';
+import analyzeRoutes from './route-analyze.js';
+import signalsRoutes from './route-signals.js';
+import performanceRoutes from './route-performance.js';
+import mt5linkRoutes from './route-mt5link.js';
+import accountsRoutes from './route-accounts.js';
+import controlRoutes from './route-control.js';
+import eaRoutes from './route-ea.js';
+import licenseRoutes from './route-license.js';
+import adminRoutes from './route-admin.js';
+import { seedOwnerLicense } from './lib-seed.js';
+import affiliateRoutes from './route-affiliate.js';
+import { ensureAllReferralCodes } from './lib-affiliate.js';
 
 dotenv.config();
 
@@ -52,6 +54,7 @@ app.use('/api/control', controlRoutes);
 app.use('/api/ea', eaRoutes);
 app.use('/api/license', licenseRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/affiliate', affiliateRoutes);
 
 // This backend never places, closes or modifies a trade itself. It queues instructions that the user's OWN EA,
 // running in the user's own MT5 terminal, picks up (/api/ea/poll), validates, and executes. Execution is only
@@ -64,4 +67,5 @@ app.use((err, req, res, next) => {
 
 const port = process.env.PORT || 8080;
 seedOwnerLicense();
+ensureAllReferralCodes();
 app.listen(port, () => console.log(`SERIES X ULTRA backend running on port ${port}`));

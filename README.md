@@ -177,3 +177,17 @@ Still worth doing before trusting this with a live account:
 * The backend folder goes in a **private** GitHub repository. Render builds it with `npm install` and starts it with `npm start`.
 * Free plan: the server sleeps after 15 minutes without visits, and its database can reset on a restart. The EA visits the server every 5 seconds, which keeps it awake. Licence tokens are stable, and `SEED_LICENSE_ID` / `SEED_LICENSE_KEY` recreate one owner licence automatically after a reset.
 * Paid plan: add a Render disk (mount `/var/data`) and set `DB_PATH=/var/data/seriesx.db` so data is kept.
+
+
+_Note: all files sit directly inside `backend/` and `frontend/` (no sub-folders), so they can be uploaded to GitHub with a plain drag-and-drop of files. Route files are named `route-*.js`, helper files `lib-*.js`._
+
+
+---
+
+## v3: per-pair limits, durations, affiliate, live numbers
+
+* **Quotes:** every pair has its own lot and maximum positions. The lot is corrected to the broker's minimum / step for that pair. Saving never leaves the screen.
+* **Durations:** each licence has its own duration (3 d, 5 d, 30 d, 3 m, 6 m, 1 y, lifetime). The clock starts when the client activates. When it ends the app shows "pay to continue" and the EA stops. Admin > Clients > RENEW adds time.
+* **Affiliate:** every client has a permanent reference code (`SXR-...`). Commission is paid once, on the referred client's first payment (amount entered when you generate or renew the key): 10% (0-99 paying referrals), 20% (100-199), 40% (200-299), 49.5% (300+). Minimum withdrawal R1,000 (USD shown at a live rate). Bank transfer (South Africa) or PayPal (international). You pay by hand, then press MARK AS PAID in Admin > Affiliate.
+* **Live:** the EA reports every 2 seconds and the Live Trading page refreshes every 2 seconds. Closed trades are sent to the Performance page.
+* Optional server settings: `FALLBACK_USD_PER_ZAR` (default 0.054) is used only if the live exchange-rate lookup fails.

@@ -24,8 +24,8 @@ const state = {
 
 // ---------------- logo wiring (base64-embedded, never depends on file paths) ----------------
 function wireLogos() {
-  const src = window.SERIESX_LOGO_HERO || 'icons/icon-512.png';
-  const avatarSrc = window.SERIESX_LOGO_AVATAR || 'icons/icon-192.png';
+  const src = window.SERIESX_LOGO_HERO || 'icon-512.png';
+  const avatarSrc = window.SERIESX_LOGO_AVATAR || 'icon-192.png';
   ['login-avatar', 'scan-avatar', 'drawer-avatar', 'status-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = src; });
   const circleEl = document.getElementById('hero-avatar'); if (circleEl) circleEl.src = window.SERIESX_LOGO_CIRCLE || src;
   ['header-avatar', 'list-avatar'].forEach(id => { const el = document.getElementById(id); if (el) el.src = avatarSrc; });
@@ -59,7 +59,8 @@ function api(path, opts = {}) {
       const data = await r.json().catch(() => ({}));
       if (!r.ok) {
         // Licence revoked/expired/moved, or session ended: back to the activation screen.
-        if (state.token && (String(data.code || '').startsWith('LICENSE_') || data.code === 'AUTH_EXPIRED')) forceSignOut(data.error);
+        if (state.token && (data.code === 'LICENSE_EXPIRED' || data.code === 'LICENSE_REVOKED')) showExpired({ status: data.code === 'LICENSE_EXPIRED' ? 'expired' : 'revoked', message: data.error });
+        else if (state.token && (String(data.code || '').startsWith('LICENSE_') || data.code === 'AUTH_EXPIRED')) forceSignOut(data.error);
         throw new Error(data.error || `Request failed (${r.status})`);
       }
       return data;
@@ -88,7 +89,8 @@ function showView(name) {
   if (name === 'performance') refreshPerformance();
   if (name === 'signals') refreshSignals();
   if (name === 'mt5') refreshMt5View();
-  if (name === 'settings') document.getElementById('settings-backend-url').value = state.backendUrl;
+  if (name === 'settings') { try { updateLicenceUi(); } catch {} }
+  if (name === 'affiliate') { try { loadAffiliate(); } catch {} }
 }
 
 document.querySelectorAll('[data-view]').forEach(el => {
@@ -107,10 +109,10 @@ document.getElementById('open-menu').addEventListener('click', () => {
 function closeDrawer() { drawer.classList.add('hidden'); drawerOverlay.classList.add('hidden'); }
 drawerOverlay.addEventListener('click', closeDrawer);
 document.getElementById('close-menu')?.addEventListener('click', closeDrawer);
-document.getElementById('drawer-logout').addEventListener('click', logout);
 
 // ---------------- licence activation ----------------
 
+try { const qr = new URLSearchParams(location.search).get('ref'); if (qr) document.getElementById('lic-ref').value = qr.toUpperCase(); } catch {}
 document.getElementById('lic-submit').addEventListener('click', async () => {
   const err = document.getElementById('lic-error');
   err.textContent = '';
@@ -125,7 +127,8 @@ document.getElementById('lic-submit').addEventListener('click', async () => {
   }
   const btn = document.getElementById('lic-submit'); btn.disabled = true;
   try {
-    const data = await api('/api/license/activate', { method: 'POST', body: JSON.stringify({ clientId, key, device: deviceSecret() }) });
+    const ref = (document.getElementById('lic-ref').value || '').trim();
+    const data = await api('/api/license/activate', { method: 'POST', body: JSON.stringify({ clientId, key, ref, device: deviceSecret() }) });
     state.token = data.token; state.email = data.clientId;
     localStorage.setItem(STORAGE.token, data.token); localStorage.setItem(STORAGE.email, data.clientId);
     document.getElementById('lic-key').value = '';
@@ -153,15 +156,13 @@ function logout() {
   document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
   document.getElementById('view-login').classList.add('active');
 }
-document.getElementById('btn-logout').addEventListener('click', logout);
-document.getElementById('btn-account-logout')?.addEventListener('click', logout);
 
 // ---------------- Account card (Settings) — persistent sign-in status ----------------
 function refreshAccountCard() {
   const signedIn = !!state.token;
   document.getElementById('account-signed-out').classList.toggle('hidden', signedIn);
   document.getElementById('account-signed-in').classList.toggle('hidden', !signedIn);
-  if (signedIn) document.getElementById('account-email').textContent = state.email || '—';
+  if (signedIn) { document.getElementById('account-email').textContent = state.email || '—'; try { updateLicenceUi(); } catch {} }
 }
 document.getElementById('btn-go-signin')?.addEventListener('click', () => {
   document.getElementById('login-back-row').style.display = 'flex';
@@ -184,12 +185,6 @@ document.querySelectorAll('.swatch').forEach(s => s.addEventListener('click', ()
 applyTheme(localStorage.getItem(STORAGE.theme) || 'red');
 
 // ---------------- settings ----------------
-document.getElementById('btn-save-backend').addEventListener('click', () => {
-  const url = document.getElementById('settings-backend-url').value.trim();
-  state.backendUrl = url;
-  localStorage.setItem(STORAGE.backendUrl, url);
-  alert('Backend URL saved.');
-});
 
 // ---------------- START / STOP ----------------
 const engineList = document.getElementById('engine-list');
@@ -624,24 +619,46 @@ setInterval(() => {
   if (document.getElementById('view-mt5').classList.contains('active') && state.token) refreshMt5View(true);
 }, 15000);
 
-// ---------------- Quotes: symbols + limits, separately for every selected account ----------------
-const Q = {};   // slot -> { symbols, allowed:Set, maxPos, maxLot, tab, search, loading, error, saved }
-let qSingle = false;
+// ---------------- Quotes: every pair has its OWN lot and maximum positions ----------------
+const Q = {};   // slot -> { symbols (broker specs), items [{name,max_positions,max_lot}], tab, search, open, loading, error }
+
+function toast(msg, bad = false) {
+  let t = document.getElementById('sx-toast');
+  if (!t) { t = document.createElement('div'); t.id = 'sx-toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.className = 'sx-toast show' + (bad ? ' bad' : '');
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+// Same rule the server applies: never below the broker minimum, never above the maximum, always on the lot step.
+function fixLotClient(lot, spec = {}) {
+  const min = Number(spec.volume_min) > 0 ? Number(spec.volume_min) : 0.01;
+  const max = Number(spec.volume_max) > 0 ? Number(spec.volume_max) : 100;
+  const step = Number(spec.volume_step) > 0 ? Number(spec.volume_step) : 0.01;
+  let v = Number(lot), reason = null;
+  if (!(v > 0)) { v = min; reason = 'no lot was given'; }
+  if (v < min) { v = min; reason = `the broker minimum for this pair is ${min}`; }
+  if (v > max) { v = max; reason = `the broker maximum for this pair is ${max}`; }
+  const steps = Math.min(Math.floor((max - min) / step + 1e-9), Math.round((v - min) / step));
+  const snapped = min + steps * step;
+  if (Math.abs(snapped - v) > 1e-9) { v = snapped; reason = reason || `this pair moves in steps of ${step}`; }
+  const dec = Math.max(0, Math.round(-Math.log10(step)), (String(min).split('.')[1] || '').length);
+  return { lot: Number(v.toFixed(dec)), reason, min, max, step };
+}
+const specOf = (q, name) => q.symbols.find(x => x.name === name) || {};
 
 async function openQuotes() {
   try { await loadAccounts(false); } catch (e) { return alert(e.message); }
   const conn = connectedSlots();
   if (!conn.length) {
-    return openModal({ title: 'NO ACCOUNT CONNECTED', body: '<p class="footer-note" style="text-align:left">Connect an MT5 account first. Quotes loads the symbols your broker offers.</p>',
+    return openModal({ title: 'NO ACCOUNT CONNECTED', body: '<p class="footer-note" style="text-align:left">Connect an MT5 account first. Quotes loads the pairs your broker offers.</p>',
       buttons: [{ label: 'CLOSE' }, { label: 'OPEN MT5', primary: true, onClick: () => showView('mt5') }] });
   }
-  if (conn.length === 1) return showQuotesFor([conn[0].slot], true);
-  pickAccounts({ title: 'SELECT ACCOUNTS', hint: 'Choose the accounts you want to configure.', confirm: 'CONTINUE' }, slots => showQuotesFor(slots, false));
+  if (conn.length === 1) return showQuotesFor([conn[0].slot]);
+  pickAccounts({ title: 'SELECT ACCOUNTS', hint: 'Choose the accounts you want to configure.', confirm: 'CONTINUE' }, slots => showQuotesFor(slots));
 }
 
-function showQuotesFor(slots, single) {
-  qSingle = single;
-  slots.forEach(s => { Q[s] = { symbols: [], allowed: new Set(), maxPos: 1, maxLot: 0.01, tab: 'allowed', search: '', loading: true, error: null, saved: false }; });
+function showQuotesFor(slots) {
+  slots.forEach(s => { Q[s] = { symbols: [], items: [], tab: 'allowed', search: '', open: null, loading: true, error: null }; });
   showView('quotes');
   document.getElementById('quotes-body').innerHTML = slots.map(s => `<div class="q-sec glow-card card" id="q-sec-${s}"></div>`).join('');
   slots.forEach(s => { renderQ(s); loadQ(s); });
@@ -655,10 +672,25 @@ async function loadQ(slot, refresh = false) {
       api(`/api/accounts/${slot}/symbols${refresh ? '?refresh=1' : ''}`)
     ]);
     q.symbols = sy.symbols;
-    q.allowed = new Set(set.allowed_symbols || []);
-    q.maxPos = set.max_positions; q.maxLot = set.max_lot;
+    q.items = (set.symbols || []).map(x => ({ name: x.name, max_positions: x.max_positions, max_lot: x.max_lot }));
   } catch (e) { q.error = e.message; }
   q.loading = false; renderQ(slot);
+}
+
+function pairEditor(slot, it) {
+  const q = Q[slot], sp = specOf(q, it.name);
+  const min = Number(sp.volume_min) > 0 ? sp.volume_min : 0.01, step = Number(sp.volume_step) > 0 ? sp.volume_step : 0.01, max = Number(sp.volume_max) > 0 ? sp.volume_max : 100;
+  return `<div class="pair-edit">
+      <div class="q-limits">
+        <div class="field"><label>Maximum positions (${esc(it.name)})</label><input type="number" min="1" max="100" step="1" inputmode="numeric" value="${it.max_positions}" data-q="pos" data-slot="${slot}" data-sym="${esc(it.name)}"></div>
+        <div class="field"><label>Lot size (${esc(it.name)})</label><input type="number" min="${min}" step="${step}" inputmode="decimal" value="${it.max_lot}" data-q="lot" data-slot="${slot}" data-sym="${esc(it.name)}"></div>
+      </div>
+      <p class="footer-note" style="text-align:left;margin:4px 0 10px;">Broker minimum <b>${min}</b> · step <b>${step}</b> · maximum <b>${max}</b>. If you type less than the minimum it is raised to the minimum.</p>
+      <div class="pair-actions">
+        <button class="btn btn-start" data-q="savepair" data-slot="${slot}">SAVE ${esc(it.name)}</button>
+        <button class="mini danger" data-q="remove" data-slot="${slot}" data-sym="${esc(it.name)}">REMOVE</button>
+      </div>
+    </div>`;
 }
 
 function renderQ(slot) {
@@ -666,73 +698,98 @@ function renderQ(slot) {
   const q = Q[slot];
   const s = accounts.slots.find(x => x.slot === slot) || {};
   let body;
-  if (q.loading) body = '<div class="lg-status"><span class="spin"></span><span>Loading this broker\'s symbols…</span></div>';
+  if (q.loading) body = '<div class="lg-status"><span class="spin"></span><span>Loading this broker\'s pairs…</span></div>';
   else if (q.error) body = `<p class="err" style="margin:10px 0">${esc(q.error)}</p><button class="btn btn-secondary btn-block" data-q="retry" data-slot="${slot}">RETRY</button>`;
   else {
     const term = q.search.trim().toLowerCase();
+    const chosen = new Set(q.items.map(i => i.name));
     let rows;
     if (q.tab === 'allowed') {
-      const arr = [...q.allowed].sort();
-      rows = arr.length ? arr.map(n => `<div class="sym-row"><span>${esc(n)}</span><button class="sym-x" data-q="remove" data-slot="${slot}" data-sym="${esc(n)}">✕</button></div>`).join('')
-                        : '<p class="footer-note">No symbols selected yet. Open ALL SYMBOLS and tick the ones you want to trade.</p>';
+      rows = q.items.length ? [...q.items].sort((a, b) => a.name.localeCompare(b.name)).map(it => `
+        <div class="sym-saved ${q.open === it.name ? 'open' : ''}">
+          <button class="sym-row sym-tap" data-q="open" data-slot="${slot}" data-sym="${esc(it.name)}">
+            <span>${esc(it.name)}<small>max ${it.max_positions} position${it.max_positions > 1 ? 's' : ''} · lot ${it.max_lot}</small></span><i>${q.open === it.name ? '▴' : '▾'}</i>
+          </button>
+          ${q.open === it.name ? pairEditor(slot, it) : ''}
+        </div>`).join('') : '<p class="footer-note">No pairs yet. Open ALL SYMBOLS and tick the pairs you want to trade.</p>';
     } else {
       const f = q.symbols.filter(x => !term || x.name.toLowerCase().includes(term) || (x.description || '').toLowerCase().includes(term));
       rows = f.slice(0, 250).map(x => `<label class="sym-row"><span>${esc(x.name)}${x.description ? `<small>${esc(x.description)}</small>` : ''}</span>
-                <input type="checkbox" data-q="toggle" data-slot="${slot}" data-sym="${esc(x.name)}" ${q.allowed.has(x.name) ? 'checked' : ''}></label>`).join('')
+                <input type="checkbox" data-q="toggle" data-slot="${slot}" data-sym="${esc(x.name)}" ${chosen.has(x.name) ? 'checked' : ''}></label>`).join('')
         + (f.length > 250 ? `<p class="footer-note">Showing 250 of ${f.length}. Type in the search box to narrow down.</p>` : '')
-        + (f.length === 0 ? '<p class="footer-note">No symbols match.</p>' : '');
+        + (f.length === 0 ? '<p class="footer-note">No pairs match.</p>' : '');
     }
     body = `
       <div class="q-tabs">
-        <button class="${q.tab === 'allowed' ? 'on' : ''}" data-q="tab" data-slot="${slot}" data-tab="allowed">ALLOWED SYMBOLS (${q.allowed.size})</button>
+        <button class="${q.tab === 'allowed' ? 'on' : ''}" data-q="tab" data-slot="${slot}" data-tab="allowed">SAVED PAIRS (${q.items.length})</button>
         <button class="${q.tab === 'all' ? 'on' : ''}" data-q="tab" data-slot="${slot}" data-tab="all">ALL SYMBOLS (${q.symbols.length})</button>
       </div>
       ${q.tab === 'all' ? `<div class="field" style="margin:8px 0;"><input type="text" placeholder="Search symbols" value="${esc(q.search)}" data-q="search" data-slot="${slot}"></div>` : ''}
       <div class="sym-list">${rows}</div>
-      <div class="q-limits">
-        <div class="field"><label>Maximum positions</label><input type="number" min="1" max="100" step="1" value="${q.maxPos}" data-q="maxpos" data-slot="${slot}"></div>
-        <div class="field"><label>Maximum lot size</label><input type="number" min="0.01" step="0.01" value="${q.maxLot}" data-q="maxlot" data-slot="${slot}"></div>
-      </div>
-      <button class="btn btn-start btn-block" data-q="save" data-slot="${slot}">SAVE ACCOUNT ${pad2(slot)} SETTINGS</button>
-      <p class="q-msg" id="q-msg-${slot}"></p>`;
+      ${q.tab === 'allowed' && q.items.length ? `<p class="footer-note" style="margin:0 0 8px;">Tap a pair to see or change its own lot and maximum positions.</p>` : ''}
+      <button class="btn btn-start btn-block" data-q="saveall" data-slot="${slot}">SAVE ACCOUNT ${pad2(slot)}</button>`;
   }
   el.innerHTML = `<div class="q-head"><div><b>ACCOUNT ${pad2(slot)}</b><small>${esc(s.broker || '')} · ${esc(s.maskedAccount || '')} · ${esc((s.accountType || '').toUpperCase())}</small></div>
                   <button class="mini" data-q="reload" data-slot="${slot}">↻ RELOAD</button></div>${body}`;
 }
 
+async function saveQ(slot, label) {
+  const q = Q[slot];
+  try {
+    const r = await api(`/api/accounts/${slot}/settings`, { method: 'PUT', body: JSON.stringify({ symbols: q.items }) });
+    q.items = (r.settings.symbols || []).map(x => ({ name: x.name, max_positions: x.max_positions, max_lot: x.max_lot }));
+    renderQ(slot);
+    const c = r.corrections || [];
+    toast(c.length ? `Saved. ${c.map(x => `${x.name} lot set to ${x.to} (${x.reason})`).join('; ')}` : `${label || 'Saved'} ✓`);
+  } catch (err) { toast(err.message, true); }
+}
+
 (function wireQuotes() {
   const root = document.getElementById('quotes-body');
-  root.addEventListener('click', async e => {
-    const b = e.target.closest('[data-q]'); if (!b) return;
+  root.addEventListener('click', e => {
+    const b = e.target.closest('[data-q]'); if (!b || b.tagName === 'INPUT') return;
     const slot = Number(b.dataset.slot), q = Q[slot], act = b.dataset.q;
+    if (!q) return;
     if (act === 'tab') { q.tab = b.dataset.tab; renderQ(slot); }
-    else if (act === 'remove') { q.allowed.delete(b.dataset.sym); renderQ(slot); }
+    else if (act === 'open') { q.open = q.open === b.dataset.sym ? null : b.dataset.sym; renderQ(slot); }
+    else if (act === 'remove') { q.items = q.items.filter(i => i.name !== b.dataset.sym); q.open = null; renderQ(slot); toast('Removed. Press SAVE ACCOUNT to keep this.'); }
     else if (act === 'retry') loadQ(slot);
     else if (act === 'reload') loadQ(slot, true);
-    else if (act === 'save') {
-      const msg = document.getElementById(`q-msg-${slot}`);
-      try {
-        await api(`/api/accounts/${slot}/settings`, { method: 'PUT', body: JSON.stringify({
-          allowed_symbols: [...q.allowed], max_positions: q.maxPos, max_lot: q.maxLot }) });
-        msg.className = 'q-msg ok'; msg.textContent = `Account ${pad2(slot)} saved.`;
-        if (qSingle) setTimeout(() => showView('dashboard'), 700);
-      } catch (err) { msg.className = 'q-msg err'; msg.textContent = err.message; }
-    }
+    else if (act === 'savepair') saveQ(slot, 'Saved');
+    else if (act === 'saveall') saveQ(slot, `Account ${pad2(slot)} saved`);
   });
   root.addEventListener('change', e => {
     const t = e.target; if (!t.dataset.q) return;
-    const slot = Number(t.dataset.slot), q = Q[slot];
-    if (t.dataset.q === 'toggle') { t.checked ? q.allowed.add(t.dataset.sym) : q.allowed.delete(t.dataset.sym); }
-    if (t.dataset.q === 'maxpos') q.maxPos = Number(t.value);
-    if (t.dataset.q === 'maxlot') q.maxLot = Number(t.value);
-    if (t.dataset.q === 'toggle') { const tabEl = document.querySelector(`#q-sec-${slot} [data-tab="allowed"]`); if (tabEl) tabEl.textContent = `ALLOWED SYMBOLS (${q.allowed.size})`; }
+    const slot = Number(t.dataset.slot), q = Q[slot]; if (!q) return;
+    if (t.dataset.q === 'toggle') {
+      const name = t.dataset.sym;
+      if (t.checked) {
+        if (!q.items.some(i => i.name === name)) {
+          const sp = specOf(q, name);
+          q.items.push({ name, max_positions: 1, max_lot: Number(sp.volume_min) > 0 ? sp.volume_min : 0.01 });
+        }
+      } else q.items = q.items.filter(i => i.name !== name);
+      const tab = root.querySelector(`#q-sec-${slot} [data-tab="allowed"]`); if (tab) tab.textContent = `SAVED PAIRS (${q.items.length})`;
+    }
+    const it = q.items.find(i => i.name === t.dataset.sym);
+    if (t.dataset.q === 'pos' && it) it.max_positions = Math.max(1, Math.min(100, Math.floor(Number(t.value)) || 1));
+    if (t.dataset.q === 'lot' && it) {
+      const f = fixLotClient(t.value, specOf(q, it.name));
+      it.max_lot = f.lot;
+      t.value = f.lot;   // fix the box in place (re-drawing now could swallow the SAVE tap)
+      if (f.reason && Math.abs(f.lot - Number(t.value)) > 1e-9) toast(`${it.name}: lot changed to ${f.lot} because ${f.reason}.`);
+    }
   });
   root.addEventListener('input', e => {
     const t = e.target;
-    if (t.dataset.q === 'search') { const q = Q[Number(t.dataset.slot)]; q.search = t.value; const pos = t.selectionStart; renderQ(Number(t.dataset.slot)); const n = root.querySelector(`#q-sec-${t.dataset.slot} [data-q="search"]`); n?.focus(); n?.setSelectionRange(pos, pos); }
+    if (t.dataset.q === 'search') {
+      const slot = Number(t.dataset.slot); Q[slot].search = t.value; const pos = t.selectionStart;
+      renderQ(slot); const n = root.querySelector(`#q-sec-${slot} [data-q="search"]`); n?.focus(); n?.setSelectionRange(pos, pos);
+    }
   });
 })();
 document.getElementById('btn-quotes').addEventListener('click', openQuotes);
+
 
 // ---------------- START / STOP across the selected accounts ----------------
 const START_MSG = {
@@ -770,26 +827,33 @@ async function beginStart() {
 }
 
 // ---------------- Live trading view ----------------
+// ---------------- Live trading: every connected account, refreshed every 2 seconds ----------------
+const plainMoney = (n, cur) => (n == null ? '—' : `${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`.trim());
+const signedMoney = (n, cur) => (n == null ? '—' : `${n > 0 ? '+' : ''}${Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`.trim());
 async function refreshLive() {
-  const s = await refreshMt5Status();
-  const badge = document.getElementById('live-conn-badge');
-  badge.textContent = s?.connected ? '● CONNECTED' : '● OFFLINE';
-  document.getElementById('live-balance').textContent = s ? money(s.balance, s.currency) : '—';
-  document.getElementById('live-equity').textContent = s ? money(s.equity, s.currency) : '—';
-  const positions = s?.openPositions || [];
-  document.getElementById('live-openpos').textContent = positions.length;
-  const floating = positions.reduce((sum, p) => sum + (p.profit || 0), 0);
-  const flEl = document.getElementById('live-floating');
-  flEl.textContent = positions.length ? money(floating, s.currency) : '—';
-  flEl.className = 'val mono ' + (floating > 0 ? 'pos' : floating < 0 ? 'neg' : '');
-
-  const list = document.getElementById('live-positions-list');
-  list.innerHTML = positions.length ? positions.map(p => `
-    <div class="row">
-      <span class="label">${p.symbol} · ${p.type?.toUpperCase()} ${p.volume}</span>
-      <span class="val mono ${p.profit >= 0 ? 'pos' : 'neg'}">${money(p.profit)}</span>
-    </div>`).join('') : '<p class="footer-note">No open positions.</p>';
+  let a; try { a = await loadAccounts(false); } catch { return; }
+  const conn = (a.slots || []).filter(s => s.connected);
+  const body = document.getElementById('live-body');
+  if (!conn.length) { body.innerHTML = '<div class="card glow-card"><p class="footer-note">No MT5 account is connected yet. Open MetaTrader in the menu to connect one.</p></div>'; return; }
+  body.innerHTML = conn.map(s => {
+    const cur = s.currency || '';
+    const pc = v => (v > 0 ? 'pos' : v < 0 ? 'neg' : '');
+    const pos = s.positions || [];
+    return `<div class="card glow-card">
+      <h3>ACCOUNT ${pad2(s.slot)} · ${esc(s.broker || '')} · ${esc((s.accountType || '').toUpperCase())}</h3>
+      <div class="row"><span class="label">Connection</span><span class="badge ${s.eaOnline ? '' : 'off'}">${s.eaOnline ? '● LIVE' : '● EA OFFLINE'}</span></div>
+      <div class="row"><span class="label">Balance</span><span class="val mono">${plainMoney(s.balance, cur)}</span></div>
+      <div class="row"><span class="label">Equity</span><span class="val mono">${plainMoney(s.equity, cur)}</span></div>
+      <div class="row"><span class="label">Open Positions</span><span class="val mono">${s.openPositions ?? 0}</span></div>
+      <div class="row"><span class="label">Floating P/L</span><span class="val mono ${pc(s.floatingPL)}">${signedMoney(s.floatingPL, cur)}</span></div>
+    </div>
+    <div class="card glow-card"><h3>OPEN POSITIONS · ACCOUNT ${pad2(s.slot)}</h3>
+      ${pos.length ? pos.map(p => `<div class="row"><span class="label">${esc(p.symbol)} · ${String(p.type).toUpperCase()} ${esc(p.volume)}</span><span class="val mono ${pc(p.profit)}">${p.profit > 0 ? '+' : ''}${Number(p.profit).toFixed(2)}</span></div>`).join('') : '<p class="footer-note">No open positions.</p>'}
+    </div>`;
+  }).join('');
 }
+setInterval(() => { if (state.token && document.getElementById('view-live').classList.contains('active')) refreshLive(); }, 2000);
+
 
 // ---------------- Performance view ----------------
 async function refreshPerformance() {
@@ -1138,7 +1202,7 @@ if (drawOverToggle) drawOverToggle.checked = localStorage.getItem('seriesx_draw_
 // no need to log in again on this device until you explicitly sign out.
 renderEngines(false);
 refreshAccountCard();
-if (state.token) { showView('dashboard'); startPolling(); } else { document.getElementById('login-back-row').style.display = 'none'; showView('login'); }
+if (state.token) { showView('dashboard'); startPolling(); checkLicence(); } else { document.getElementById('login-back-row').style.display = 'none'; showView('login'); }
 setRunning(state.running);
 
 if ('serviceWorker' in navigator) {
@@ -1231,12 +1295,65 @@ document.getElementById('btn-execute').addEventListener('click', async () => {
 });
 
 
+// ---------------- Licence status: days left, and the "pay to continue" screen ----------------
+let licenceInfo = null, expiredTimer = null;
+const SUPPORT_WA = 'https://wa.me/27604853055';
+
+function updateLicenceUi() {
+  const el = document.getElementById('account-licence'); if (!el || !licenceInfo) return;
+  const d = licenceInfo; let txt = '—', cls = '';
+  if (d.status === 'owner') txt = 'Owner';
+  else if (d.status === 'expired') { txt = 'ENDED: pay to continue'; cls = 'neg'; }
+  else if (d.status === 'revoked') { txt = 'STOPPED'; cls = 'neg'; }
+  else if (d.lifetime || d.expiresAt == null) txt = 'Lifetime';
+  else { txt = `${d.daysLeft} day${d.daysLeft === 1 ? '' : 's'} left`; cls = d.daysLeft <= 3 ? 'neg' : 'pos'; }
+  el.textContent = txt; el.className = 'val ' + cls;
+}
+
+function showExpired(info) {
+  document.getElementById('expired-overlay').classList.remove('hidden');
+  const revoked = info.status === 'revoked';
+  document.getElementById('expired-title').textContent = revoked ? 'YOUR LICENCE HAS BEEN STOPPED' : 'YOUR DURATION HAS COME TO AN END';
+  document.getElementById('expired-text').textContent = revoked ? 'Contact support to find out why.' : 'Pay to continue. Once your payment is received, your access is renewed.';
+  if (!expiredTimer) expiredTimer = setInterval(() => checkLicence(false), 15000);
+}
+function hideExpired() {
+  document.getElementById('expired-overlay').classList.add('hidden');
+  clearInterval(expiredTimer); expiredTimer = null;
+}
+async function checkLicence(manual = false) {
+  if (!state.token) return;
+  try {
+    const d = await api('/api/license/status');
+    licenceInfo = d; updateLicenceUi();
+    if (d.status === 'expired' || d.status === 'revoked') {
+      showExpired(d);
+      if (manual) document.getElementById('expired-msg').textContent = 'Still waiting for the payment. Try again in a moment.';
+    } else { hideExpired(); document.getElementById('expired-msg').textContent = ''; }
+  } catch (e) { if (manual) document.getElementById('expired-msg').textContent = e.message; }
+}
+document.getElementById('expired-pay').addEventListener('click', () => window.open(SUPPORT_WA, '_blank'));
+document.getElementById('expired-check').addEventListener('click', () => checkLicence(true));
+setInterval(() => checkLicence(false), 5 * 60 * 1000);
+
+
 // ======================================================================
-// Admin area (password only): licences, monitoring, kill switch
+// Admin area (password only): dashboard, keys, renewals, accounts, affiliate payouts
 // ======================================================================
+const ADM_TILES = [
+  { label: '3 DAYS', days: 3 }, { label: '5 DAYS', days: 5 }, { label: '30 DAYS', days: 30 },
+  { label: '3 MONTHS', days: 90 }, { label: '6 MONTHS', days: 180 }, { label: '1 YEAR', days: 365 }, { label: 'LIFETIME', lifetime: true }
+];
+const durLabel = d => (d == null ? '' : d === 90 ? '3 months' : d === 180 ? '6 months' : d === 365 ? '1 year' : d === 30 ? '30 days' : `${d} day${d === 1 ? '' : 's'}`);
+const zarFmt = n => 'R' + Number(n || 0).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const admWhen = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const admAgo = t => { if (!t) return 'never'; const s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + 's ago' : s < 5400 ? Math.round(s / 60) + 'm ago' : s < 129600 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
+const clientMsg = (id, key) => `SERIES X ULTRA\nClient ID: ${id}\nLicence key: ${key}\n\nOpen the app, enter both and press ACTIVATE. The key works on ONE phone only.`;
+
 async function adminApi(path, method = 'GET', body) {
   return api('/api/admin' + path, { method, body: body ? JSON.stringify(body) : undefined, adminToken });
 }
+
 function openAdminLogin() {
   if (!state.backendUrl) {
     const url = prompt('Enter the server address:');
@@ -1251,27 +1368,57 @@ function openAdminLogin() {
       try {
         const d = await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: pw }) });
         adminToken = d.token; sessionStorage.setItem('seriesx_admin', adminToken);
-        closeModal(); showView('admin'); loadAdmin();
+        closeModal(); showView('admin'); admGo('dash');
       } catch (e) { document.getElementById('adm-pw-err').textContent = e.message; }
     } }]
   });
 }
 document.getElementById('lic-admin-link').addEventListener('click', openAdminLogin);
+document.getElementById('settings-admin-link').addEventListener('click', openAdminLogin);
 document.getElementById('lic-server-link').addEventListener('click', () => {
   const url = prompt('Enter the server address:', state.backendUrl || '');
   if (url === null) return;
   state.backendUrl = url.trim(); localStorage.setItem(STORAGE.backendUrl, state.backendUrl);
 });
-document.getElementById('settings-admin-link').addEventListener('click', openAdminLogin);
-document.getElementById('admin-back').addEventListener('click', () => {
-  adminToken = ''; sessionStorage.removeItem('seriesx_admin'); clearInterval(adminTimer);
+
+let admPage = 'dash', admFilter = 'all', adminTimer = null, admGenPick = ADM_TILES[2];
+const ADM_TITLES = { dash: 'Dashboard', gen: 'Generate Key', clients: 'Clients & Renewals', accounts: 'Connected Accounts', aff: 'Affiliate & Payouts' };
+
+function exitAdmin() {
+  adminToken = ''; sessionStorage.removeItem('seriesx_admin'); clearInterval(adminTimer); adminTimer = null; admCloseMenu();
   showView(state.token ? 'settings' : 'login');
+}
+function admCloseMenu() { document.getElementById('adm-drawer').classList.remove('open'); document.getElementById('adm-ov').classList.add('hidden'); }
+function admToggleMenu() {
+  const d = document.getElementById('adm-drawer'); const open = !d.classList.contains('open');
+  d.classList.toggle('open', open); document.getElementById('adm-ov').classList.toggle('hidden', !open);
+}
+document.getElementById('admin-back').onclick = exitAdmin;
+document.getElementById('adm-menu-btn').onclick = admToggleMenu;
+document.getElementById('adm-ov').onclick = admCloseMenu;
+document.getElementById('adm-drawer').addEventListener('click', e => { const b = e.target.closest('[data-pg]'); if (b) admGo(b.dataset.pg); });
+
+function admGo(page, filter) {
+  if (page === 'exit') return exitAdmin();
+  admPage = page; if (filter) admFilter = filter;
+  document.querySelectorAll('#view-admin .adm-page').forEach(p => p.classList.add('hidden'));
+  document.getElementById('adm-pg-' + page).classList.remove('hidden');
+  document.getElementById('adm-title').textContent = ADM_TITLES[page];
+  admCloseMenu(); window.scrollTo(0, 0);
+  if (page === 'gen') admTiles(document.getElementById('adm-tiles-gen'), () => admGenPick, p => { admGenPick = p; });
+  clearInterval(adminTimer);
+  loadAdmin();
+  if (page !== 'gen') adminTimer = setInterval(() => { if (document.getElementById('view-admin').classList.contains('active')) loadAdmin(); }, 10000);
+}
+document.getElementById('adm-pg-dash').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  const [pg, f] = b.dataset.go.split('-'); admGo(pg, f);
 });
 
-let adminTimer = null;
-const admWhen = t => t ? new Date(t).toLocaleString() : '—';
-const admAgo = t => { if (!t) return 'never'; const s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + 's ago' : s < 5400 ? Math.round(s / 60) + 'm ago' : s < 129600 ? Math.round(s / 3600) + 'h ago' : Math.round(s / 86400) + 'd ago'; };
-const clientMsg = (id, key) => `SERIES X ULTRA\nClient ID: ${id}\nLicence key: ${key}\n\nOpen the app, enter both and press ACTIVATE. The key works on ONE phone only.`;
+function admTiles(el, getPick, setPick) {
+  el.innerHTML = ADM_TILES.map((t, i) => `<button class="adm-tile ${getPick() === t ? 'on' : ''} ${t.lifetime ? 'wide' : ''}" data-i="${i}">${t.lifetime ? '∞ ' : ''}${t.label}</button>`).join('');
+  el.onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; setPick(ADM_TILES[Number(b.dataset.i)]); admTiles(el, getPick, setPick); };
+}
 
 function showKey(title, id, key) {
   const text = clientMsg(id, key);
@@ -1281,62 +1428,209 @@ function showKey(title, id, key) {
 
 async function loadAdmin() {
   if (!adminToken) return;
-  clearInterval(adminTimer); adminTimer = setInterval(() => { if (document.getElementById('view-admin').classList.contains('active')) loadAdmin(); }, 10000);
   try {
-    const [o, l] = await Promise.all([adminApi('/overview'), adminApi('/licenses')]);
-    document.getElementById('adm-stats').innerHTML = [
-      ['LICENCES', o.total], ['ACTIVE', o.licenses.active], ['UNUSED', o.licenses.unused], ['REVOKED/EXPIRED', o.licenses.revoked + o.licenses.expired],
-      ['ACCOUNTS', o.accountsConnected], ['EAs ONLINE', o.eaOnline], ['RUNNING', o.running], ['QUEUED', o.pendingCommands]
-    ].map(([k, v]) => `<div class="adm-stat"><b>${v}</b><span>${k}</span></div>`).join('');
-    document.getElementById('adm-srv').textContent = `Server up ${Math.round(o.uptimeSec / 360) / 10} h`;
-    document.getElementById('adm-list').innerHTML = l.licenses.length ? l.licenses.map(admLic).join('') : '<p class="footer-note">No licences yet. Create the first one above.</p>';
+    if (admPage === 'dash') {
+      const o = await adminApi('/overview');
+      const set = (id, v) => { document.getElementById(id).textContent = v; };
+      set('adm-n-total', o.total); set('adm-n-active', o.licenses.active); set('adm-n-acc', o.accountsConnected);
+      set('adm-n-expired', o.licenses.expired); set('adm-n-soon', o.expiringSoon); set('adm-n-unused', o.licenses.unused);
+      set('adm-n-ea', o.eaOnline); set('adm-n-wd', o.pendingWithdrawals); set('adm-n-rev', 'R' + Math.round(o.revenueZar).toLocaleString('en-ZA'));
+      set('adm-welcome-text', `You have ${o.licenses.active} active licence${o.licenses.active === 1 ? '' : 's'} running on your account.`);
+      document.getElementById('adm-srv').textContent = `Server up ${Math.round(o.uptimeSec / 360) / 10} h`;
+      const h = document.getElementById('adm-health'); h.className = 'adm-pill ok'; h.querySelector('span').textContent = 'All systems running smoothly';
+    } else if (admPage === 'clients') {
+      const l = (await adminApi('/licenses')).licenses;
+      const f = {
+        all: () => true, active: x => x.status === 'active', expired: x => x.status === 'expired',
+        soon: x => x.status === 'active' && x.daysLeft != null && x.daysLeft <= 7, unused: x => x.status === 'unused', revoked: x => x.status === 'revoked'
+      };
+      const chips = [['all', 'ALL'], ['active', 'ACTIVE'], ['expired', 'EXPIRED'], ['soon', 'ENDING SOON'], ['unused', 'NOT ACTIVATED'], ['revoked', 'REVOKED']];
+      document.getElementById('adm-chips').innerHTML = chips.map(([k, n]) => `<button class="adm-chip ${admFilter === k ? 'on' : ''}" data-f="${k}">${n} (${l.filter(f[k]).length})</button>`).join('');
+      const rows = l.filter(f[admFilter] || f.all);
+      document.getElementById('adm-list').innerHTML = rows.length ? rows.map(admLic).join('') : '<p class="footer-note">Nobody here.</p>';
+    } else if (admPage === 'accounts') {
+      const a = (await adminApi('/accounts')).accounts;
+      document.getElementById('adm-acc-list').innerHTML = a.length ? a.map(x => `<div class="adm-lic"><div class="adm-head"><div><b>${esc(x.client)}</b><br><span class="adm-dim">ACCOUNT ${pad2(x.slot)} · ${esc(x.broker || '')} · ${esc(x.account || '')} · ${esc((x.type || '').toUpperCase())}</span></div>
+        <span class="adm-badge ${x.eaOnline ? 'b-active' : 'b-expired'}">${x.eaOnline ? 'EA ONLINE' : 'OFFLINE'}</span></div>
+        <div class="adm-dim">${x.running ? 'RUNNING' : 'stopped'} · EA last seen ${admAgo(x.lastSeen)}</div></div>`).join('') : '<p class="footer-note">No account is connected yet.</p>';
+    } else if (admPage === 'aff') {
+      const d = await adminApi('/affiliate');
+      document.getElementById('adm-wd-list').innerHTML = d.withdrawals.length ? d.withdrawals.map(w => {
+        const det = w.method === 'paypal' ? `PayPal: ${esc(w.details.email)}` :
+          `Bank: ${esc(w.details.bankName)}<br>Holder: ${esc(w.details.accountHolder)}<br>Account: ${esc(w.details.accountNumber)}<br>Branch: ${esc(w.details.branchCode)}<br>Type: ${esc(w.details.accountType || '-')}`;
+        return `<div class="adm-lic" data-w="${esc(w.id)}"><div class="adm-head"><div><b>${esc(w.client)}</b><br><span class="adm-dim">${esc(w.clientId)} · ${admWhen(w.createdAt)}</span></div>
+          <span class="adm-badge ${w.status === 'paid' ? 'b-active' : w.status === 'pending' ? 'b-unused' : 'b-expired'}">${w.status.toUpperCase()}</span></div>
+          <div><b>${zarFmt(w.amountZar)}</b> <span class="adm-dim">(≈ $${Number(w.amountUsd || 0).toFixed(2)})</span></div><div class="adm-dim" style="margin-top:6px;">${det}</div>
+          ${w.status === 'pending' ? '<div class="adm-acts"><button class="mini" data-wa="paid">MARK AS PAID</button><button class="mini danger" data-wa="reject">REJECT</button></div>' : ''}</div>`;
+      }).join('') : '<p class="footer-note">No payout requests yet.</p>';
+      document.getElementById('adm-ref-list').innerHTML = d.referrers.length ? d.referrers.map(r => `<div class="adm-lic"><div class="adm-head"><div><b>${esc(r.name || r.clientId)}</b><br><span class="adm-dim mono">${esc(r.code || '')}</span></div>
+        <span class="adm-badge b-active">${Math.round(r.rate * 1000) / 10}%</span></div>
+        <div class="adm-dim">${r.referrals} referred · ${r.paidReferrals} paid · earned ${zarFmt(r.earnedZar)} · available ${zarFmt(r.availableZar)}</div></div>`).join('') : '<p class="footer-note">Nobody has referred anyone yet.</p>';
+    }
   } catch (e) {
-    if (/Admin session|Wrong password|expired/i.test(e.message)) { adminToken = ''; sessionStorage.removeItem('seriesx_admin'); showView(state.token ? 'settings' : 'login'); }
-    else document.getElementById('adm-list').innerHTML = `<p class="err">${esc(e.message)}</p>`;
+    if (/Admin session|Wrong password/i.test(e.message)) { alert('Admin session ended. Open Admin again.'); exitAdmin(); }
+    else { const t = document.querySelector('#view-admin .adm-page:not(.hidden) .footer-note') || document.getElementById('adm-health'); if (admPage === 'dash') { const h = document.getElementById('adm-health'); h.className = 'adm-pill bad'; h.querySelector('span').textContent = 'Cannot reach the server: ' + e.message; } }
   }
 }
 
 function admLic(x) {
-  const slots = x.slots.map(s => `<span class="adm-slot"><i class="adm-dot ${s.eaOnline ? 'on' : ''}"></i>ACC ${s.slot} · ${esc(s.broker || '—')} ${esc(s.account || '')} ${s.type ? esc(s.type.toUpperCase()) : ''} · ${s.running ? 'RUNNING' : 'stopped'} · EA ${s.eaOnline ? 'online' : admAgo(s.lastSeen)}</span>`).join('');
-  return `<div class="adm-lic" data-id="${esc(x.id)}">
+  const plan = x.lifetime ? 'Lifetime'
+    : x.status === 'unused' ? `Starts when activated · ${durLabel(x.durationDays)}`
+    : x.expiresAt ? (x.daysLeft > 0 ? `${x.daysLeft} day${x.daysLeft === 1 ? '' : 's'} left · ends ${admWhen(x.expiresAt)}` : `ENDED ${admWhen(x.expiresAt)}`) : 'No end date';
+  const slots = x.slots.map(s => `<span class="adm-slot"><i class="adm-dot ${s.eaOnline ? 'on' : ''}"></i>ACC ${s.slot} · ${esc(s.broker || '—')} ${esc(s.account || '')} ${s.type ? esc(s.type.toUpperCase()) : ''} · ${s.running ? 'RUNNING' : 'stopped'}</span>`).join('');
+  return `<div class="adm-lic" data-id="${esc(x.id)}" data-name="${esc(x.name || x.clientId)}">
     <div class="adm-head"><div><b>${esc(x.name || '(no name)')}</b><br><span class="mono adm-dim">${esc(x.clientId)}</span></div><span class="adm-badge b-${x.status}">${x.status.toUpperCase()}</span></div>
-    <div class="adm-dim">Activated ${admWhen(x.activatedAt)} · Last seen ${admAgo(x.lastSeen)} · Expires ${x.expiresAt ? admWhen(x.expiresAt) : 'never'}</div>
+    <div class="adm-plan">${plan}</div>
+    <div class="adm-dim">Paid ${zarFmt(x.paidZar)} · Last seen ${admAgo(x.lastSeen)}${x.referredBy ? ` · Referred by ${esc(x.referredBy)}` : ''}</div>
+    <div class="adm-dim mono">Own code: ${esc(x.referralCode || '')}</div>
     <div>${slots || '<span class="adm-dim">No MT5 accounts yet</span>'}</div>
     <div class="adm-acts">
+      <button class="mini good" data-a="renew">RENEW</button>
       ${x.status === 'revoked' ? '<button class="mini" data-a="restore">RESTORE</button>' : '<button class="mini danger" data-a="revoke">REVOKE</button>'}
       <button class="mini" data-a="reset-device">NEW PHONE</button>
       <button class="mini" data-a="new-key">NEW KEY</button>
-      <button class="mini" data-a="extend">+ DAYS</button>
       ${x.running ? '<button class="mini danger" data-a="kill">STOP ITS EAs</button>' : ''}
       ${x.status === 'unused' && !x.activatedAt ? '<button class="mini" data-a="delete">DELETE</button>' : ''}
     </div></div>`;
 }
 
+document.getElementById('adm-chips').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { admFilter = b.dataset.f; loadAdmin(); } });
+
+function renewDialog(id, name) {
+  let pick = ADM_TILES[2];
+  openModal({
+    title: `RENEW · ${name}`,
+    body: `<p class="footer-note" style="text-align:left">Add time after this client has paid.</p><div class="adm-tiles" id="rn-tiles"></div>
+           <div class="field"><label>Amount paid (ZAR)</label><input id="rn-paid" type="number" min="0" step="1" inputmode="decimal" placeholder="e.g. 500"></div><p class="err" id="rn-err"></p>`,
+    buttons: [{ label: 'CANCEL' }, { label: 'RENEW', primary: true, keepOpen: true, onClick: async () => {
+      try {
+        await adminApi(`/licenses/${id}/renew`, 'POST', { durationDays: pick.days, lifetime: !!pick.lifetime, amountPaid: document.getElementById('rn-paid').value });
+        closeModal(); toast('Renewed ✓'); loadAdmin();
+      } catch (e) { document.getElementById('rn-err').textContent = e.message; }
+    } }]
+  });
+  admTiles(document.getElementById('rn-tiles'), () => pick, p => { pick = p; });
+}
+
 document.getElementById('adm-list').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]'); if (!b) return;
-  const id = b.closest('.adm-lic').dataset.id, act = b.dataset.a;
+  const row = b.closest('.adm-lic'), id = row.dataset.id, act = b.dataset.a;
   try {
+    if (act === 'renew') return renewDialog(id, row.dataset.name);
     if (act === 'revoke') { if (!confirm('Revoke this licence? The client is locked out at once and its EAs stop taking new trades.')) return; await adminApi(`/licenses/${id}/revoke`, 'POST'); }
     else if (act === 'restore') await adminApi(`/licenses/${id}/restore`, 'POST');
     else if (act === 'reset-device') { if (!confirm('Let this client activate on a NEW phone? The old phone stops working.')) return; await adminApi(`/licenses/${id}/reset-device`, 'POST'); }
     else if (act === 'new-key') { if (!confirm('Make a new key? The old key stops working.')) return; const d = await adminApi(`/licenses/${id}/new-key`, 'POST'); showKey('NEW KEY', d.clientId, d.key); }
-    else if (act === 'extend') { const d = prompt('Add how many days?', '30'); if (!d) return; await adminApi(`/licenses/${id}/extend`, 'POST', { days: Number(d) }); }
-    else if (act === 'kill') { if (!confirm('Stop all EAs of this client? Open trades are not closed.')) return; const d = await adminApi('/kill', 'POST', { licenseId: id }); alert(`Stopped ${d.stopped} account(s).`); }
+    else if (act === 'kill') { if (!confirm('Stop all EAs of this client? Open trades are not closed.')) return; const d = await adminApi('/kill', 'POST', { licenseId: id }); toast(`Stopped ${d.stopped} account(s).`); }
     else if (act === 'delete') { if (!confirm('Delete this unused licence?')) return; await adminApi(`/licenses/${id}`, 'DELETE'); }
     loadAdmin();
   } catch (err) { alert(err.message); }
 });
 
+document.getElementById('adm-wd-list').addEventListener('click', async e => {
+  const b = e.target.closest('[data-wa]'); if (!b) return;
+  const id = b.closest('[data-w]').dataset.w;
+  if (!confirm(b.dataset.wa === 'paid' ? 'Mark as paid? Only do this after you really sent the money.' : 'Reject this payout request? The money returns to the client\'s balance.')) return;
+  try { await adminApi(`/withdrawals/${id}/${b.dataset.wa}`, 'POST'); toast('Done ✓'); loadAdmin(); } catch (err) { alert(err.message); }
+});
+
 document.getElementById('adm-create').addEventListener('click', async () => {
   const err = document.getElementById('adm-create-err'); err.textContent = '';
   try {
-    const d = await adminApi('/licenses', 'POST', { clientName: document.getElementById('adm-name').value, clientId: document.getElementById('adm-id').value, days: document.getElementById('adm-days').value });
-    showKey('LICENCE CREATED', d.clientId, d.key);
-    ['adm-name', 'adm-id', 'adm-days'].forEach(i => document.getElementById(i).value = '');
-    loadAdmin();
+    const d = await adminApi('/licenses', 'POST', {
+      clientName: document.getElementById('adm-name').value, clientId: document.getElementById('adm-id').value,
+      durationDays: admGenPick.days, lifetime: !!admGenPick.lifetime, amountPaid: document.getElementById('adm-paid').value
+    });
+    showKey('KEY CREATED', d.clientId, d.key);
+    ['adm-name', 'adm-id', 'adm-paid'].forEach(i => document.getElementById(i).value = '');
   } catch (e) { err.textContent = e.message; }
 });
 document.getElementById('adm-kill-all').addEventListener('click', async () => {
   if (!confirm('STOP every EA for every client? Open trades are not closed.')) return;
-  try { const d = await adminApi('/kill', 'POST', {}); alert(`Stopped ${d.stopped} account(s).`); loadAdmin(); } catch (e) { alert(e.message); }
+  try { const d = await adminApi('/kill', 'POST', {}); toast(`Stopped ${d.stopped} account(s).`); loadAdmin(); } catch (e) { alert(e.message); }
 });
+
+
+// ======================================================================
+// Affiliate program (client side)
+// ======================================================================
+const usdFmt = n => '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let affData = null;
+
+async function loadAffiliate() {
+  const body = document.getElementById('aff-body');
+  try { affData = await api('/api/affiliate'); } catch (e) { body.innerHTML = `<div class="card glow-card"><p class="err">${esc(e.message)}</p></div>`; return; }
+  const d = affData;
+  if (!d.enabled) { body.innerHTML = '<div class="card glow-card"><p class="footer-note">The affiliate program is for licensed clients.</p></div>'; return; }
+  const s = d.stats, link = `${location.origin}${location.pathname}?ref=${d.code}`;
+  const pct = r => `${Math.round(r * 1000) / 10}%`;
+  const canWithdraw = s.availableZar >= d.minWithdrawZar && !d.pendingWithdrawal;
+  const next = s.nextTier;
+  body.innerHTML = `
+    <div class="card glow-card"><h3>YOUR REFERENCE CODE</h3>
+      <div class="aff-code mono">${esc(d.code)}</div>
+      <div class="row2"><button class="btn btn-start" data-aff="copycode">COPY CODE</button><button class="btn btn-secondary" data-aff="copylink">COPY LINK</button></div>
+      <p class="footer-note">Give this code to a new client. They type it in the <b>Reference code</b> box when they activate. When they pay for the first time you earn a commission. Later payments by the same person earn nothing.</p>
+    </div>
+    <div class="aff-stats">
+      <div class="aff-stat"><i>👥</i><b>${s.totalReferrals}</b><span>TOTAL REFERRALS</span></div>
+      <div class="aff-stat"><i>✔</i><b>${s.activeUsers}</b><span>ACTIVE USERS</span></div>
+      <div class="aff-stat"><i>$</i><b>${zarFmt(s.totalEarnedZar)}</b><span>TOTAL EARNED · ${usdFmt(d.totalEarnedUsd)}</span></div>
+      <div class="aff-stat"><i>👛</i><b>${zarFmt(s.availableZar)}</b><span>AVAILABLE TO WITHDRAW · ${usdFmt(d.availableUsd)}</span></div>
+    </div>
+    <div class="card glow-card"><h3>YOUR COMMISSION TIER</h3>
+      <div class="aff-now">Currently earning ${pct(s.currentRate)}</div>
+      <p class="footer-note" style="text-align:left;">${next ? `Get <b>${next.referralsNeeded} more</b> paying referral${next.referralsNeeded === 1 ? '' : 's'} to unlock <b>${pct(next.rate)}</b> per sale.` : 'You are on the top tier.'}</p>
+      <div class="aff-tiers">${d.tiers.map(t => `<div class="aff-tier ${t.rate === s.currentRate ? 'on' : ''}"><b>${pct(t.rate)}</b><span>${t.to === null ? t.from + '+' : t.from + ' - ' + t.to} REFERRALS</span></div>`).join('')}</div>
+      <p class="footer-note">Counted on paying referrals. Commission = the % of what the person paid the first time.</p>
+    </div>
+    <div class="card glow-card"><h3>WITHDRAW</h3>
+      <p class="footer-note" style="text-align:left;">Minimum withdrawal: <b>${zarFmt(d.minWithdrawZar)}</b> (about ${usdFmt(d.minWithdrawUsd)}${d.rateSource === 'fallback' ? ', estimated rate' : ''}).<br>Pay out by South African bank transfer, or PayPal for international.</p>
+      <button class="btn btn-start btn-block" data-aff="withdraw" ${canWithdraw ? '' : 'disabled'}>${d.pendingWithdrawal ? 'WITHDRAWAL WAITING TO BE PAID' : canWithdraw ? 'WITHDRAW ' + zarFmt(s.availableZar) : 'AVAILABLE BELOW MINIMUM'}</button>
+    </div>
+    <div class="card glow-card"><h3>EARNINGS</h3>
+      ${s.earnings.length ? s.earnings.map(e => `<div class="row"><span class="label">${esc(e.client)} paid ${zarFmt(e.paidZar)} · ${admWhen(e.date)}</span><span class="val pos">+${zarFmt(e.commissionZar)}</span></div>`).join('') : '<p class="footer-note">No earnings yet.</p>'}
+    </div>
+    <div class="card glow-card"><h3>WITHDRAWALS</h3>
+      ${d.withdrawals.length ? d.withdrawals.map(w => `<div class="row"><span class="label">${admWhen(w.createdAt)} · ${w.method === 'paypal' ? 'PayPal' : 'Bank'}</span><span class="val">${zarFmt(w.amountZar)} · ${w.status.toUpperCase()}</span></div>`).join('') : '<p class="footer-note">No withdrawals yet.</p>'}
+    </div>`;
+}
+
+document.getElementById('aff-body').addEventListener('click', e => {
+  const b = e.target.closest('[data-aff]'); if (!b || !affData) return;
+  const act = b.dataset.aff;
+  if (act === 'copycode') { navigator.clipboard?.writeText(affData.code); toast('Code copied ✓'); }
+  if (act === 'copylink') { navigator.clipboard?.writeText(`${location.origin}${location.pathname}?ref=${affData.code}`); toast('Link copied ✓'); }
+  if (act === 'withdraw') withdrawDialog();
+});
+
+function withdrawDialog() {
+  const d = affData;
+  openModal({
+    title: 'WITHDRAW ' + zarFmt(d.stats.availableZar),
+    body: `<div class="field"><label>How do you want to be paid?</label>
+             <select id="wd-method"><option value="bank">South African bank transfer</option><option value="paypal">International: PayPal</option></select></div>
+           <div id="wd-bank">
+             <div class="field"><label>Bank name</label><input id="wd-bankname" type="text" placeholder="e.g. FNB"></div>
+             <div class="field"><label>Account holder</label><input id="wd-holder" type="text"></div>
+             <div class="field"><label>Account number</label><input id="wd-acc" type="text" inputmode="numeric"></div>
+             <div class="field"><label>Branch code</label><input id="wd-branch" type="text" inputmode="numeric"></div>
+             <div class="field"><label>Account type</label><select id="wd-type"><option>Cheque / Current</option><option>Savings</option></select></div>
+           </div>
+           <div id="wd-pp" class="hidden"><div class="field"><label>PayPal email</label><input id="wd-email" type="email" placeholder="you@example.com"></div></div>
+           <p class="err" id="wd-err"></p>`,
+    buttons: [{ label: 'CANCEL' }, { label: 'SEND REQUEST', primary: true, keepOpen: true, onClick: async () => {
+      const method = document.getElementById('wd-method').value;
+      const body = method === 'bank'
+        ? { method, bankName: document.getElementById('wd-bankname').value, accountHolder: document.getElementById('wd-holder').value, accountNumber: document.getElementById('wd-acc').value, branchCode: document.getElementById('wd-branch').value, accountType: document.getElementById('wd-type').value }
+        : { method, email: document.getElementById('wd-email').value };
+      try { await api('/api/affiliate/withdraw', { method: 'POST', body: JSON.stringify(body) }); closeModal(); toast('Request sent ✓ You will be paid soon.'); loadAffiliate(); }
+      catch (e) { document.getElementById('wd-err').textContent = e.message; }
+    } }]
+  });
+  document.getElementById('wd-method').addEventListener('change', e => {
+    document.getElementById('wd-bank').classList.toggle('hidden', e.target.value !== 'bank');
+    document.getElementById('wd-pp').classList.toggle('hidden', e.target.value !== 'paypal');
+  });
+}
+

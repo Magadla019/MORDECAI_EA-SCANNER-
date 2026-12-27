@@ -151,3 +151,38 @@ CREATE TABLE IF NOT EXISTS licenses (
   notes TEXT,
   created_at INTEGER NOT NULL
 );
+
+-- ===== Payments, affiliate earnings and withdrawals =====
+CREATE TABLE IF NOT EXISTS payments (
+  id TEXT PRIMARY KEY,
+  licence_id TEXT NOT NULL REFERENCES licenses(id),
+  amount_zar REAL NOT NULL,
+  kind TEXT NOT NULL,                       -- 'first' | 'renewal'
+  note TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_payments_lic ON payments(licence_id, created_at);
+
+-- One row per referred client, created from that client's FIRST payment only.
+CREATE TABLE IF NOT EXISTS affiliate_earnings (
+  id TEXT PRIMARY KEY,
+  referrer_licence_id TEXT NOT NULL REFERENCES licenses(id),
+  referred_licence_id TEXT NOT NULL UNIQUE REFERENCES licenses(id),
+  amount_zar REAL NOT NULL,
+  rate REAL NOT NULL,
+  commission_zar REAL NOT NULL,
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  licence_id TEXT NOT NULL REFERENCES licenses(id),
+  amount_zar REAL NOT NULL,
+  amount_usd REAL,
+  usd_per_zar REAL,
+  method TEXT NOT NULL,                     -- 'bank' | 'paypal'
+  details_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',   -- pending | paid | rejected
+  created_at INTEGER NOT NULL,
+  paid_at INTEGER
+);

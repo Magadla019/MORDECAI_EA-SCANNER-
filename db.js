@@ -22,6 +22,12 @@ addCol('mt5_connections', 'type_verified', 'INTEGER DEFAULT 0');
 addCol('mt5_connections', 'last_error', 'TEXT');
 addCol('mt5_connections', 'ea_last_seen', 'INTEGER');
 addCol('mt5_connections', 'running', 'INTEGER DEFAULT 0');
+addCol('licenses', 'referral_code', 'TEXT');
+addCol('licenses', 'referred_by', 'TEXT');
+addCol('licenses', 'duration_days', 'INTEGER');
+addCol('licenses', 'lifetime', 'INTEGER DEFAULT 0');
+addCol('account_settings', 'symbol_settings_json', 'TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_lic_ref ON licenses(referral_code) WHERE referral_code IS NOT NULL');
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_conn_slot ON mt5_connections(user_id, slot) WHERE slot IS NOT NULL');
 
 export default db;

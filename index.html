@@ -6,8 +6,8 @@
 <meta name="theme-color" content="#05070a">
 <title>SERIES X ULTRA</title>
 <link rel="manifest" href="manifest.json">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
 <script src="logo-data.js"></script>
 <script src="config.js"></script>
@@ -32,10 +32,12 @@
       <h3 style="color:var(--accent);letter-spacing:1.5px;">ACTIVATE YOUR LICENCE</h3>
       <div class="field"><label>Client ID</label><input id="lic-id" type="text" autocomplete="off" autocapitalize="characters" placeholder="e.g. SXU-482917"></div>
       <div class="field"><label>Licence key</label><input id="lic-key" type="text" autocomplete="off" autocapitalize="characters" placeholder="SXU-XXXX-XXXX-XXXX-XXXX"></div>
+      <div class="field"><label>Reference code <span style="color:var(--text-dim);font-weight:400;">(optional)</span></label><input id="lic-ref" type="text" autocomplete="off" autocapitalize="characters" placeholder="e.g. SXR-AB12CD"></div>
       <button id="lic-submit" class="btn btn-start btn-block">ACTIVATE</button>
       <p id="lic-error" class="footer-note" style="color:#ef4444;"></p>
       <p class="footer-note">Your key is tied to this phone the first time you activate. It cannot be used on any other device.</p>
       <button id="lic-admin-link" class="btn-secondary btn-block" style="margin-top:6px;">Admin</button>
+      <button id="lic-server-link" class="btn-secondary btn-block" style="margin-top:6px;">Server address</button>
     </div>
     <p class="footer-note">Need a licence? Contact your provider.</p>
   </section>
@@ -268,17 +270,7 @@
   <!-- ================= LIVE TRADING VIEW ================= -->
   <section id="view-live" class="view">
     <div class="view-header"><button class="back-btn" data-back="dashboard">←</button><div class="view-title">Live Trading</div></div>
-    <div class="card">
-      <div class="row"><span class="label">Connection</span><span class="badge" id="live-conn-badge">● OFFLINE</span></div>
-      <div class="row"><span class="label">Balance</span><span class="val mono" id="live-balance">—</span></div>
-      <div class="row"><span class="label">Equity</span><span class="val mono" id="live-equity">—</span></div>
-      <div class="row"><span class="label">Open Positions</span><span class="val mono" id="live-openpos">—</span></div>
-      <div class="row"><span class="label">Floating P/L</span><span class="val mono" id="live-floating">—</span></div>
-    </div>
-    <div class="card">
-      <h3>Open Positions</h3>
-      <div id="live-positions-list"><p class="footer-note">No open positions.</p></div>
-    </div>
+    <div id="live-body"></div>
   </section>
 
   <!-- ================= PERFORMANCE VIEW ================= -->
@@ -306,21 +298,76 @@
 
   <!-- ================= SETTINGS VIEW ================= -->
   <section id="view-admin" class="view">
-    <div class="view-header"><button class="back-btn" id="admin-back">←</button><div class="view-title">ADMIN</div></div>
-    <div class="card glow-card">
-      <div class="adm-stats" id="adm-stats"></div>
-      <button class="btn btn-secondary btn-block" id="adm-kill-all" style="margin-top:12px;">⛔ STOP ALL EAs (ALL CLIENTS)</button>
+    <div class="adm-top">
+      <button class="adm-ico" id="admin-back" aria-label="Leave admin">←</button>
+      <div class="adm-title" id="adm-title">Dashboard</div>
+      <button class="adm-ico" id="adm-menu-btn" aria-label="Menu">☰</button>
+    </div>
+    <div id="adm-ov" class="adm-ov hidden"></div>
+    <nav id="adm-drawer" class="adm-drawer">
+      <div class="adm-brand"><span class="adm-logo">⚡</span><span><b>SERIES X</b> ADMIN</span></div>
+      <button data-pg="dash">▦ Dashboard</button>
+      <button data-pg="gen">🔑 Generate Key</button>
+      <button data-pg="clients">👥 Clients &amp; Renewals</button>
+      <button data-pg="accounts">📈 Connected Accounts</button>
+      <button data-pg="aff">💸 Affiliate &amp; Payouts</button>
+      <button data-pg="exit">⎋ Exit admin</button>
+    </nav>
+
+    <div class="adm-page" id="adm-pg-dash">
+      <div class="adm-pill" id="adm-health"><i></i><span>Checking systems…</span></div>
+      <div class="adm-welcome">
+        <div class="adm-shield">🛡️</div>
+        <h2>Welcome back!</h2>
+        <p id="adm-welcome-text">Loading…</p>
+      </div>
+      <button class="adm-bigcard red" data-go="clients-all"><div><small>TOTAL LICENCES</small><b id="adm-n-total">0</b><span>All time EA users</span></div><i>🔑</i></button>
+      <button class="adm-bigcard green" data-go="clients-active"><div><small>ACTIVE SUBSCRIPTIONS</small><b id="adm-n-active">0</b><span>Current active EA users</span></div><i>✔</i></button>
+      <button class="adm-bigcard blue" data-go="accounts"><div><small>CONNECTED ACCOUNTS</small><b id="adm-n-acc">0</b><span>MT5 accounts linked</span></div><i>📈</i></button>
+      <div class="adm-mini">
+        <button data-go="clients-expired"><b id="adm-n-expired">0</b><span>EXPIRED</span></button>
+        <button data-go="clients-soon"><b id="adm-n-soon">0</b><span>ENDING IN 7 DAYS</span></button>
+        <button data-go="clients-unused"><b id="adm-n-unused">0</b><span>NOT ACTIVATED</span></button>
+        <button data-go="accounts"><b id="adm-n-ea">0</b><span>EAs ONLINE</span></button>
+        <button data-go="aff"><b id="adm-n-wd">0</b><span>PAYOUT REQUESTS</span></button>
+        <button data-go="gen"><b id="adm-n-rev">R0</b><span>PAID IN</span></button>
+      </div>
+      <button class="btn btn-secondary btn-block" id="adm-kill-all" style="margin-top:14px;">⛔ STOP ALL EAs (ALL CLIENTS)</button>
       <p class="footer-note" id="adm-srv"></p>
     </div>
-    <div class="card glow-card">
-      <h3>CREATE A LICENCE</h3>
-      <div class="field"><label>Client name</label><input id="adm-name" type="text" placeholder="For you to recognise them"></div>
-      <div class="field"><label>Client ID (empty = automatic)</label><input id="adm-id" type="text" autocapitalize="characters" placeholder="e.g. SXU-482917"></div>
-      <div class="field"><label>Valid for days (empty = no expiry)</label><input id="adm-days" type="number" min="1" placeholder="e.g. 30"></div>
-      <button class="btn btn-start btn-block" id="adm-create">GENERATE KEY</button>
-      <p class="footer-note" id="adm-create-err" style="color:#ef4444;"></p>
+
+    <div class="adm-page hidden" id="adm-pg-gen">
+      <div class="card glow-card">
+        <h3>GENERATE A KEY</h3>
+        <div class="field"><label>Client name</label><input id="adm-name" type="text" placeholder="For you to recognise them"></div>
+        <label class="adm-lbl">LICENCE DURATION</label>
+        <div class="adm-tiles" id="adm-tiles-gen"></div>
+        <div class="field"><label>Amount paid (ZAR)</label><input id="adm-paid" type="number" min="0" step="1" inputmode="decimal" placeholder="e.g. 500"></div>
+        <div class="field"><label>Client ID (empty = automatic)</label><input id="adm-id" type="text" autocapitalize="characters" placeholder="e.g. SXU-482917"></div>
+        <button class="btn btn-start btn-block" id="adm-create">GENERATE KEY</button>
+        <p class="footer-note" id="adm-create-err" style="color:#ef4444;"></p>
+        <p class="footer-note">The time starts when the client activates. The amount paid is used for affiliate commission (first payment only).</p>
+      </div>
     </div>
-    <div class="card glow-card"><h3>CLIENTS &amp; LICENCES</h3><div id="adm-list"><p class="footer-note">Loading…</p></div></div>
+
+    <div class="adm-page hidden" id="adm-pg-clients">
+      <div class="adm-chips" id="adm-chips"></div>
+      <div class="card glow-card"><div id="adm-list"><p class="footer-note">Loading…</p></div></div>
+    </div>
+
+    <div class="adm-page hidden" id="adm-pg-accounts">
+      <div class="card glow-card"><h3>CONNECTED ACCOUNTS</h3><div id="adm-acc-list"><p class="footer-note">Loading…</p></div></div>
+    </div>
+
+    <div class="adm-page hidden" id="adm-pg-aff">
+      <div class="card glow-card"><h3>PAYOUT REQUESTS</h3><div id="adm-wd-list"><p class="footer-note">Loading…</p></div></div>
+      <div class="card glow-card"><h3>AFFILIATES</h3><div id="adm-ref-list"><p class="footer-note">Loading…</p></div></div>
+    </div>
+  </section>
+
+  <section id="view-affiliate" class="view">
+    <div class="view-header"><button class="back-btn" data-back="dashboard">←</button><div class="view-title">Affiliate Program</div></div>
+    <div id="aff-body"><p class="footer-note">Loading…</p></div>
   </section>
 
   <section id="view-settings" class="view">
@@ -333,9 +380,9 @@
         <button id="btn-go-signin" class="btn btn-start btn-block">SIGN IN / REGISTER</button>
       </div>
       <div id="account-signed-in" class="hidden">
-        <div class="row"><span class="label">Email</span><span class="val" id="account-email">—</span></div>
+        <div class="row"><span class="label">Client ID</span><span class="val" id="account-email">—</span></div>
+        <div class="row"><span class="label">Licence</span><span class="val" id="account-licence">—</span></div>
         <div class="row"><span class="label">Session</span><span class="val pos">Always signed in on this device</span></div>
-        <button id="btn-account-logout" class="btn-secondary btn-block" style="margin-top:10px;">Sign Out</button>
       </div>
     </div>
 
@@ -354,16 +401,8 @@
       <p class="footer-note" id="pattern-lock-setup" style="display:none;">Saved as ON. Heads up: the actual draw-a-pattern lock screen isn't built yet, so this switch doesn't lock anything yet — it just remembers that you want it once it's ready.</p>
     </div>
 
-    <div class="card">
-      <h3>Backend URL</h3>
-      <div class="field"><input id="settings-backend-url" placeholder="https://your-backend.example.com"></div>
-      <button id="btn-save-backend" class="btn btn-start btn-block">SAVE</button>
-      <p class="footer-note">Glow color and hero background are in the ☰ menu now, under Appearance.</p>
-    </div>
-    <div class="card">
-      <button id="btn-logout" class="btn btn-stop btn-block">LOG OUT</button>
-    </div>
-      <button id="settings-admin-link" class="btn-secondary btn-block" style="margin:6px 0 90px;">Admin</button>
+    <p class="footer-note">Glow color and hero background are in the ☰ menu, under Appearance.</p>
+      <button id="settings-admin-link" class="btn-secondary btn-block" style="margin:6px 0 150px;">Admin</button>
   </section>
 
 
@@ -425,8 +464,19 @@
       </div>
     </div>
 
-    <button class="drawer-item" id="drawer-logout" style="margin-top:14px;"><span class="di-icon" style="background:rgba(239,68,68,0.15);">🚪</span><span class="di-label">Logout</span></button>
+    <button class="drawer-item" id="drawer-affiliate" data-view="affiliate" style="margin-top:14px;"><span class="di-icon" style="background:rgba(34,197,94,0.15);">💸</span><span class="di-label">Affiliate Program</span></button>
     <div class="drawer-version"><span class="drawer-version-dot"></span>V1.0</div>
+  </div>
+
+  <div id="expired-overlay" class="expired-ov hidden">
+    <div class="expired-box">
+      <div class="expired-ico">⏳</div>
+      <h2 id="expired-title">YOUR DURATION HAS COME TO AN END</h2>
+      <p id="expired-text">Pay to continue. Once your payment is received, your access is renewed.</p>
+      <button class="btn btn-start btn-block" id="expired-pay">CONTACT SUPPORT TO PAY</button>
+      <button class="btn btn-secondary btn-block" id="expired-check" style="margin-top:10px;">I HAVE PAID, CHECK AGAIN</button>
+      <p class="footer-note" id="expired-msg"></p>
+    </div>
   </div>
 
   <div id="sx-modal" class="sx-modal hidden">
