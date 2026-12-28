@@ -5,7 +5,7 @@ import rateLimit from 'express-rate-limit';
 import crypto from 'crypto';
 import { nanoid } from 'nanoid';
 import db from './db.js';
-import { hashKey, hashDevice, safeEq, licenseStatus } from './lib-license.js';
+import { hashKey, hashDevice, safeEq, licenseStatus, userIdFor, isMultiDevice } from './lib-license.js';
 import { ensureReferralCode, maybeCreateCommission } from './lib-affiliate.js';
 import { authLoose } from './route-auth.js';
 
@@ -50,7 +50,10 @@ router.post('/activate', limiter, (req, res) => {
   const dh = hashDevice(device);
   let userId = lic.user_id;
   const claim = db.transaction(() => {
-    if (!lic.device_hash) {
+    if (isMultiDevice(lic)) {
+      // Owner licence: never tied to one phone. Works on every phone and computer.
+      if (!lic.device_hash) db.prepare("UPDATE licenses SET device_hash='MULTI', status='active', activated_at=? WHERE id=? AND device_hash IS NULL").run(Date.now(), lic.id);
+    } else if (!lic.device_hash) {
       // First activation: bind to this phone and start the duration clock. A simultaneous second phone loses.
       const now = Date.now();
       const expires = lic.lifetime ? null : (lic.duration_days ? now + lic.duration_days * 86400_000 : lic.expires_at || null);
@@ -59,9 +62,9 @@ router.post('/activate', limiter, (req, res) => {
       if (r.changes !== 1) return false;
     }
     const fresh = db.prepare('SELECT * FROM licenses WHERE id=?').get(lic.id);
-    if (!safeEq(dh, fresh.device_hash)) return false;
+    if (!isMultiDevice(fresh) && !safeEq(dh, fresh.device_hash)) return false;
     if (!fresh.user_id) {
-      userId = crypto.createHmac('sha256', process.env.JWT_SECRET).update(`user:${lic.client_id}`).digest('hex').slice(0, 21);
+      userId = userIdFor(lic.client_id);
       db.prepare('INSERT INTO users (id, email, password_hash, created_at) VALUES (?,?,?,?)')
         .run(userId, `${lic.client_id.toLowerCase()}@license.local`, bcrypt.hashSync(nanoid(40), 8), Date.now());
       db.prepare('UPDATE licenses SET user_id=? WHERE id=?').run(userId, lic.id);
