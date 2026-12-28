@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import rateLimit from 'express-rate-limit';
 import { nanoid } from 'nanoid';
 import db from './db.js';
-import { newKey, hashKey, licenseStatus, safeEq } from './lib-license.js';
+import { newKey, hashKey, licenseStatus, safeEq, isMultiDevice } from './lib-license.js';
 import { ensureReferralCode, recordPayment, affiliateStats } from './lib-affiliate.js';
 
 const router = Router();
@@ -47,7 +47,7 @@ function view(l) {
   return {
     id: l.id, clientId: l.client_id, name: l.client_name, status: licenseStatus(l), notes: l.notes,
     activatedAt: l.activated_at, lastSeen: l.last_seen_at, expiresAt: l.expires_at, createdAt: l.created_at,
-    durationDays: l.duration_days, lifetime: !!l.lifetime,
+    durationDays: l.duration_days, lifetime: !!l.lifetime, multiDevice: isMultiDevice(l),
     daysLeft: l.expires_at ? Math.ceil((l.expires_at - now) / DAY) : null,
     referralCode: l.referral_code, referredBy: ref ? (ref.client_name || ref.client_id) : null, paidZar: paid,
     accounts: conns.filter(c => c.status === 'connected').length,
@@ -155,6 +155,14 @@ router.post('/licenses/:id/restore', (req, res) => {
 router.post('/licenses/:id/reset-device', (req, res) => {
   const l = get(req.params.id); if (!l) return res.status(404).json({ error: 'Not found' });
   db.prepare("UPDATE licenses SET device_hash=NULL, status=CASE WHEN status='revoked' THEN 'revoked' ELSE 'unused' END WHERE id=?").run(l.id);
+  res.json({ ok: true });
+});
+// Turn "works on many devices" on or off for a licence (for you and your team). Off = locked to one phone again.
+router.post('/licenses/:id/multi', (req, res) => {
+  const l = get(req.params.id); if (!l) return res.status(404).json({ error: 'Not found' });
+  const on = !!req.body.on;
+  if (on) db.prepare("UPDATE licenses SET multi_device=1, device_hash=COALESCE(device_hash,'MULTI') WHERE id=?").run(l.id);
+  else db.prepare("UPDATE licenses SET multi_device=0, device_hash=NULL, status=CASE WHEN status='revoked' THEN 'revoked' ELSE 'unused' END WHERE id=?").run(l.id);
   res.json({ ok: true });
 });
 router.post('/licenses/:id/new-key', (req, res) => {

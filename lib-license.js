@@ -42,3 +42,32 @@ export function refCodeFor(clientId, attempt = 0) {
   const h = crypto.createHmac('sha256', process.env.JWT_SECRET).update(`ref:${clientId}:${attempt}`).digest();
   return 'SXR-' + [...h.subarray(0, 6)].map(b => ALPHABET[b % ALPHABET.length]).join('');
 }
+
+
+// ---- Owner / multi-device licences: like a normal account login (same data on every phone or computer) ----
+export function licIdFor(clientId) {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET).update(`lic:${clientId}`).digest('hex').slice(0, 21);
+}
+export function userIdFor(clientId) {
+  return crypto.createHmac('sha256', process.env.JWT_SECRET).update(`user:${clientId}`).digest('hex').slice(0, 21);
+}
+// Makes sure the licence has its user account, even if the database was rebuilt. Returns the user id.
+export function ensureLicenceUser(lic) {
+  const uid = lic.user_id || userIdFor(lic.client_id);
+  if (!db.prepare('SELECT 1 FROM users WHERE id=?').get(uid)) {
+    db.prepare('INSERT INTO users (id, email, password_hash, created_at) VALUES (?,?,?,?)')
+      .run(uid, `${String(lic.client_id).toLowerCase()}@license.local`, 'x', Date.now());
+  }
+  if (lic.user_id !== uid) db.prepare('UPDATE licenses SET user_id=? WHERE id=?').run(uid, lic.id);
+  if (!lic.device_hash) db.prepare("UPDATE licenses SET device_hash='MULTI', status='active', activated_at=COALESCE(activated_at, ?) WHERE id=?").run(Date.now(), lic.id);
+  return uid;
+}
+
+// Owner / team licences work on any number of phones and computers (like a normal account login).
+// The SEED_LICENSE_ID licence is always one of them, even if the database flag was never set.
+export function isMultiDevice(lic) {
+  if (!lic) return false;
+  if (lic.multi_device) return true;
+  const seed = String(process.env.SEED_LICENSE_ID || '').trim().toUpperCase();
+  return !!seed && String(lic.client_id).toUpperCase() === seed;
+}

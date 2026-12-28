@@ -41,7 +41,7 @@ app.use(express.json({ limit: '2mb' }));
 const limiter = rateLimit({ windowMs: 60 * 1000, max: 600 });
 app.use(limiter);
 
-app.get('/api/health', (req, res) => res.json({ ok: true, service: 'SERIES X ULTRA backend' }));
+app.get('/api/health', (req, res) => res.json({ ok: true, service: 'SERIES X ULTRA backend', version: '2026.12.28-owner-multidevice' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/sync', syncRoutes);

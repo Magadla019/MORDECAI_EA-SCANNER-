@@ -1467,6 +1467,7 @@ function admLic(x) {
   const slots = x.slots.map(s => `<span class="adm-slot"><i class="adm-dot ${s.eaOnline ? 'on' : ''}"></i>ACC ${s.slot} · ${esc(s.broker || '—')} ${esc(s.account || '')} ${s.type ? esc(s.type.toUpperCase()) : ''} · ${s.running ? 'RUNNING' : 'stopped'}</span>`).join('');
   return `<div class="adm-lic" data-id="${esc(x.id)}" data-name="${esc(x.name || x.clientId)}">
     <div class="adm-head"><div><b>${esc(x.name || '(no name)')}</b><br><span class="mono adm-dim">${esc(x.clientId)}</span></div><span class="adm-badge b-${x.status}">${x.status.toUpperCase()}</span></div>
+    ${x.multiDevice ? '<div class="adm-dim" style="color:#4ade80">MANY DEVICES allowed</div>' : ''}
     <div class="adm-plan">${plan}</div>
     <div class="adm-dim">Paid ${zarFmt(x.paidZar)} · Last seen ${admAgo(x.lastSeen)}${x.referredBy ? ` · Referred by ${esc(x.referredBy)}` : ''}</div>
     <div class="adm-dim mono">Own code: ${esc(x.referralCode || '')}</div>
@@ -1475,6 +1476,7 @@ function admLic(x) {
       <button class="mini good" data-a="renew">RENEW</button>
       ${x.status === 'revoked' ? '<button class="mini" data-a="restore">RESTORE</button>' : '<button class="mini danger" data-a="revoke">REVOKE</button>'}
       <button class="mini" data-a="reset-device">NEW PHONE</button>
+      <button class="mini" data-a="multi" data-on="${x.multiDevice ? 0 : 1}">${x.multiDevice ? 'ONE PHONE ONLY' : 'MANY DEVICES'}</button>
       <button class="mini" data-a="new-key">NEW KEY</button>
       ${x.running ? '<button class="mini danger" data-a="kill">STOP ITS EAs</button>' : ''}
       ${x.status === 'unused' && !x.activatedAt ? '<button class="mini" data-a="delete">DELETE</button>' : ''}
@@ -1507,6 +1509,7 @@ document.getElementById('adm-list').addEventListener('click', async e => {
     if (act === 'revoke') { if (!confirm('Revoke this licence? The client is locked out at once and its EAs stop taking new trades.')) return; await adminApi(`/licenses/${id}/revoke`, 'POST'); }
     else if (act === 'restore') await adminApi(`/licenses/${id}/restore`, 'POST');
     else if (act === 'reset-device') { if (!confirm('Let this client activate on a NEW phone? The old phone stops working.')) return; await adminApi(`/licenses/${id}/reset-device`, 'POST'); }
+    else if (act === 'multi') { await adminApi(`/licenses/${id}/multi`, 'POST', { on: b.dataset.on === '1' }); toast(b.dataset.on === '1' ? 'Works on many devices now' : 'Locked to one phone again'); }
     else if (act === 'new-key') { if (!confirm('Make a new key? The old key stops working.')) return; const d = await adminApi(`/licenses/${id}/new-key`, 'POST'); showKey('NEW KEY', d.clientId, d.key); }
     else if (act === 'kill') { if (!confirm('Stop all EAs of this client? Open trades are not closed.')) return; const d = await adminApi('/kill', 'POST', { licenseId: id }); toast(`Stopped ${d.stopped} account(s).`); }
     else if (act === 'delete') { if (!confirm('Delete this unused licence?')) return; await adminApi(`/licenses/${id}`, 'DELETE'); }
@@ -1631,7 +1634,7 @@ document.getElementById('adm-server-save').addEventListener('click', () => {
 document.getElementById('adm-server-test').addEventListener('click', async () => {
   const v = (document.getElementById('adm-server').value || '').trim().replace(/\/+$/, ''); const m = document.getElementById('adm-server-msg');
   m.textContent = 'Testing… (a sleeping server can take a minute)';
-  try { const r = await fetch(v + '/api/health'); const d = await r.json(); m.textContent = d.ok ? 'The server answered: OK ✓' : 'The server answered, but not as expected.'; }
+  try { const r = await fetch(v + '/api/health'); const d = await r.json(); m.textContent = d.ok ? 'The server answered: OK ✓' + (d.version ? ' (version ' + d.version + ')' : ' (old version: upload the new backend files)') : 'The server answered, but not as expected.'; }
   catch { m.textContent = 'Could not reach that address.'; }
 });
 document.getElementById('adm-server-reset').addEventListener('click', () => {
@@ -1639,3 +1642,18 @@ document.getElementById('adm-server-reset').addEventListener('click', () => {
   state.backendUrl = window.SERIESX_BACKEND_URL || localStorage.getItem(STORAGE.backendUrl) || '';
   document.getElementById('adm-server').value = state.backendUrl; document.getElementById('adm-server-msg').textContent = 'Now using the address from the app file.';
 });
+
+
+// ---------------- Same account on every device: Start/Stop state comes from the server ----------------
+async function syncRunState() {
+  if (!state.token) return;
+  try {
+    const a = await loadAccounts(false);
+    const conn = (a.slots || []).filter(x => x.connected);
+    if (!conn.length) return;                 // no account linked: keep the local (scanner-only) state
+    const run = conn.some(x => x.running);
+    if (run !== state.running) setRunning(run);
+  } catch {}
+}
+setInterval(syncRunState, 4000);
+setTimeout(syncRunState, 1500);
