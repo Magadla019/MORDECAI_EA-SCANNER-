@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { nanoid } from 'nanoid';
 import db from './db.js';
-import { licenseStatus, hashDevice, safeEq, ensureLicenceUser } from './lib-license.js';
+import { licenseStatus, hashDevice, safeEq, ensureLicenceUser, isMultiDevice } from './lib-license.js';
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -23,7 +23,7 @@ export function requireAuth(req, res, next) {
     const st = licenseStatus(lic);
     if (st === 'revoked') return res.status(403).json({ error: 'This licence has been revoked.', code: 'LICENSE_REVOKED' });
     if (st === 'expired') return res.status(403).json({ error: 'Your duration has ended. Pay to continue.', code: 'LICENSE_EXPIRED' });
-    if (lic.multi_device) {   // owner licence: works on any phone or computer, and rebuilds its account if the database was wiped
+    if (isMultiDevice(lic)) {   // owner licence: works on any phone or computer, and rebuilds its account if the database was wiped
       req.userId = ensureLicenceUser(lic);
       return next();
     }
@@ -52,7 +52,7 @@ export function authLoose(req, res, next) {
   catch { return res.status(401).json({ error: 'Invalid or expired token', code: 'AUTH_EXPIRED' }); }
   if (payload.lic) {
     const lic = db.prepare('SELECT * FROM licenses WHERE id=?').get(payload.lic);
-    if (lic?.multi_device) { req.userId = ensureLicenceUser(lic); return next(); }
+    if (isMultiDevice(lic)) { req.userId = ensureLicenceUser(lic); return next(); }
     const dev = req.get('x-device');
     if (!lic || !lic.device_hash || !dev || !safeEq(hashDevice(dev), lic.device_hash)) {
       return res.status(403).json({ error: 'This licence is bound to a different device.', code: 'LICENSE_OTHER_DEVICE' });
